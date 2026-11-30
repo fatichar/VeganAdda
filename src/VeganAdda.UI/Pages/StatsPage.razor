@@ -41,7 +41,7 @@ else if (report != null) {
 else if (Error != "") { <button class="secondary" @onclick="() => Run(Load)">Retry</button> }
 @code {
     static readonly int[] ranges = [7, 30, 90, 365];
-    StatsReport? report; int days = 30;
+    StatsReport? report; int days = 7;
     protected override async Task OnInitializedAsync() { await base.OnInitializedAsync(); if (Session?.IsAdmin == true) await Run(Load); }
     async Task Load() => report = await Stats.GetStats(days);
     async Task SetDays(int value) { days = value; await Run(Load); }
