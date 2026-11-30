@@ -81,8 +81,10 @@ else if (profile != null) {
         edit.City = eventPlace.City;
         edit.LocalStart = start;
         edit.LocalEnd = end;
-        await Api.Send<Ok>("event-submissions", edit);
+        var eventId = await Api.Send<Guid>("event-submissions", edit);
+        var isNewEvent = edit.Id == Guid.Empty;
         NewEvent();
+        if (isNewEvent) { Nav.NavigateTo($"/events/{eventId}"); return; }
         Success = wasPublished ? "Your event was updated." : "Your event is published.";
         await Refresh();
     });

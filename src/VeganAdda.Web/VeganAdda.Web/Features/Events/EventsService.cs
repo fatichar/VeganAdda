@@ -200,7 +200,7 @@ public sealed class EventsService(FeatureContext context, EventProjection projec
         if (e.Published != wasPublished) lifecycle.RecordSubject(e.Published ? LifecycleEvent.EventPublished : LifecycleEvent.EventUnpublished, "event", e.Id, me.Id);
         return new Ok();
     }
-    public async Task<Ok> SaveEventSubmission(EventInput input)
+    public async Task<Guid> SaveEventSubmission(EventInput input)
     {
         var me = await User();
         var details = ValidatePublicationDetails(input.Title, input.Description, input.Registration, input.Cover);
@@ -219,10 +219,12 @@ public sealed class EventsService(FeatureContext context, EventProjection projec
         if (db.Entry(e).State == EntityState.Detached) db.Events.Add(e);
         ApplyPublication(e, details, occurrence);
         await UpdateEventContacts(e, contacts);
+        if (created) db.Attendance.Add(new Attendance { UserId = me.Id, EventId = e.Id, Visible = false });
         await db.SaveChangesAsync(); await tx.CommitAsync();
         lifecycle.RecordSubject(created ? LifecycleEvent.EventCreated : LifecycleEvent.EventUpdated, "event", e.Id, me.Id);
         if (!wasPublished) lifecycle.RecordSubject(LifecycleEvent.EventPublished, "event", e.Id, me.Id);
-        return new Ok();
+        if (created) await activity.Count(ActivityKind.EventJoined, me.Id);
+        return e.Id;
     }
 
     public async Task<EventBatchResult> PublishBatch(EventBatchInput input)

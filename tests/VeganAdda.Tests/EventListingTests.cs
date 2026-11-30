@@ -82,8 +82,14 @@ public class EventListingTests(DatabaseFixture f)
         var expectedStart = DateTimeOffset.UtcNow.AddMinutes(-30);
         var localStart = TimeZoneInfo.ConvertTime(expectedStart, zone).DateTime;
         var input = new EventInput { Title = title, Country = "India", State = "Maharashtra", City = "Pune", Venue = "Community hall", LocalStart = localStart };
-        await f.Call(member, "event-submissions", input, "POST");
+        var publishedId = Assert.IsType<Guid>(await f.Call(member, "event-submissions", input, "POST"));
         var submission = Assert.Single(Assert.IsType<List<EventInput>>(await f.Call(member, "event-submissions")), e => e.Title == title);
+        Assert.Equal(submission.Id, publishedId);
+        await using (var db = f.Db())
+        {
+            var attendance = await db.Attendance.SingleAsync(a => a.UserId == member && a.EventId == publishedId);
+            Assert.False(attendance.Visible);
+        }
         Assert.Null(submission.End); Assert.Equal("", submission.Organizer); Assert.Equal("", submission.Description);
         Assert.Equal("Maharashtra", submission.State); Assert.Equal("India", submission.Country);
         Assert.Equal("Asia/Kolkata", submission.TimeZone);
