@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
 using VeganAdda.Contracts;
 using VeganAdda.Web.Data;
+using VeganAdda.Web.Features.Forum;
 using VeganAdda.Web.Features.Profiles;
 using VeganAdda.Web.Features.Shared;
 
@@ -104,7 +105,7 @@ public static class Media
             var admin = account.Admin && await db.Reports.AnyAsync(r => r.Screenshot == "/report-media/" + name);
             return (owner || admin) && File.Exists(file) ? Results.File(file, "image/jpeg") : Results.NotFound();
         });
-        app.MapGet("/media/{name}", async (string name, CommunityDb db, IActor actor, ProfileVisibility visibility) =>
+        app.MapGet("/media/{name}", async (string name, CommunityDb db, IActor actor, ProfileVisibility visibility, ForumService forum) =>
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^[a-f0-9]{32}\.(jpg|png|webp)$")) return Results.NotFound();
             var url = "/media/" + name; var id = actor.Id;
@@ -112,7 +113,8 @@ public static class Media
             var isAdmin = id.HasValue && await db.Accounts.AnyAsync(a => a.Id == id && a.Admin && !a.Suspended);
             var isModerator = id.HasValue && await db.Accounts.AnyAsync(a => a.Id == id && (a.Admin || (a.Moderator && db.Profiles.Where(BasicProfile.Complete).Any(p => p.Id == a.Id && p.IsVegan == true && p.VeganVerified && !p.TestProfile))) && !a.Suspended);
             var visible = await visibility.CanReadPhoto(url, id, isAdmin, isModerator)                || await db.Events.AnyAsync(e => e.Cover == url && (e.Published || (e.PendingReview && ((isAdmin && !e.Demo) || (isModerator && !e.Demo)))))
-                || (id.HasValue && (File.Exists(Path.Combine(root, name + ".owner-" + id.Value.ToString("N"))) || await db.Accounts.AnyAsync(a => a.Id == id && a.Admin)));
+                || (id.HasValue && (File.Exists(Path.Combine(root, name + ".owner-" + id.Value.ToString("N"))) || await db.Accounts.AnyAsync(a => a.Id == id && a.Admin)))
+                || await forum.CanReadImage(url);
             var file = Path.Combine(root, name);
             return visible && File.Exists(file) ? Results.File(file, name.EndsWith(".jpg") ? "image/jpeg" : name.EndsWith(".png") ? "image/png" : "image/webp") : Results.NotFound();
         });

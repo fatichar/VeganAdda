@@ -1,0 +1,13 @@
+<div class="forum-votes" role="group" aria-label="Vote on this @Subject">
+    <button type="button" class="forum-vote-up" aria-label="Upvote @Subject" title="Upvote" aria-pressed="@(MyVote == 1 ? "true" : "false")" disabled="@Disabled" @onclick="() => Voted.InvokeAsync(MyVote == 1 ? 0 : 1)"><Icon Name="arrow_upward" /></button>
+    <span class="forum-score" aria-label="@($"Score {Score}")">@Score</span>
+    <button type="button" class="forum-vote-down" aria-label="Downvote @Subject" title="Downvote" aria-pressed="@(MyVote == -1 ? "true" : "false")" disabled="@Disabled" @onclick="() => Voted.InvokeAsync(MyVote == -1 ? 0 : -1)"><Icon Name="arrow_downward" /></button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Subject { get; set; } = "";
+    [Parameter] public int Score { get; set; }
+    [Parameter] public int MyVote { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<int> Voted { get; set; }
+}

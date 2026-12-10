@@ -1,0 +1,14 @@
+.forum-editor { max-width: 43rem; margin-inline: auto; }
+.forum-editor-back { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; margin-bottom: .4rem; color: var(--muted); font-size: .88rem; }
+.forum-editor-back ::deep .material-symbols-outlined { font-size: 18px; }
+.forum-editor-back:hover { text-decoration: underline; }
+.forum-editor h1 { font-size: clamp(1.45rem, 1.2rem + .65vw, 1.8rem); letter-spacing: -.025em; line-height: 1.2; margin: 0 0 .85rem; color: var(--text); }
+.forum-editor form { padding-top: .85rem; border-top: 1px solid var(--line); }
+.forum-editor form > label { display: block; margin: .7rem 0 .25rem; font-size: .86rem; font-weight: 650; }
+.forum-editor form > label:first-child { margin-top: 0; }
+.forum-editor input, .forum-editor textarea, .forum-editor select { min-height: 40px; padding: .5rem .65rem; border-radius: 7px; font-size: max(.93rem, 16px); }
+.forum-editor form > p { margin: .24rem 0 0; font-size: max(.77rem, 12px); }
+.forum-editor form > .check-row { display: flex; }
+.forum-editor .check-row input { min-height: 0; }
+.forum-editor form > button { display: flex; margin: .9rem 0 0 auto; }
+.forum-editor-label { display: block; margin: .7rem 0 .25rem; font-size: .86rem; font-weight: 650; }

@@ -12,9 +12,10 @@ public record EngagementSummary(int Dau, int Wau, int Mau, double? Stickiness, i
 public record FunnelStep(string Label, int Count);
 /// <summary>Signup-week cohort. Retention fractions are null until measurable.</summary>
 public record RetentionCohort(DateOnly WeekStart, int Size, double? Day1, double? Day7, double? Day30);
+public record ForumStats(int Contributors, int DiscussionsWithReplies);
 public record StatsReport(DateOnly From, DateOnly To, EngagementSummary Engagement, List<DayCount> DailyActive,
     List<StatsSeries> Series, List<FunnelStep> Funnel, List<RetentionCohort> Retention,
-    DateOnly? ActivitySince, DateOnly? CountersSince);
+    DateOnly? ActivitySince, DateOnly? CountersSince, ForumStats? Forum = null);
 public interface IStatsApi
 {
     Task<StatsReport> GetStats(int days);

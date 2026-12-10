@@ -1,0 +1,23 @@
+.forum-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    list-style: none;
+    padding: 0;
+    margin: .55rem 0 0;
+}
+
+.forum-tags a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding: .12rem .65rem;
+    border-radius: var(--r-pill);
+    background: var(--soft);
+    color: var(--muted);
+    font-size: max(.74rem, 12px);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.forum-tags a:hover { color: var(--green); background: var(--green-100); }

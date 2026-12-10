@@ -20,7 +20,7 @@ test('public pageview strips personal fields, search, fragment, title and referr
     assert.equal(JSON.stringify(result).includes('private'), false);
 });
 test('private routes and transitions from private routes cannot emit pageviews', () => {
-    for (const path of ['/messages', '/members/private-id', '/profile/private-id', '/settings', '/admin', '/referrals/secret']) {
+    for (const path of ['/messages', '/members/private-id', '/profile/private-id', '/settings', '/admin', '/referrals/secret', '/forum', '/forum/private-id']) {
         assert.equal(hook(path)('event', { ...payload, url: path }), false);
         assert.equal(hook()('event', { ...payload, url: path }), false);
     }

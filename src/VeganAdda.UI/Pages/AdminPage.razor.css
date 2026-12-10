@@ -120,3 +120,5 @@
         margin-inline-start: auto;
     }
 }
+
+.reported-forum-content { white-space: pre-wrap; overflow-wrap: anywhere; margin-inline: 0; }

@@ -1,0 +1,16 @@
+<div class="forum-byline">
+    <a href="/people/@Author.Id">
+        <Avatar Name="@Author.Name" Photo="@Author.Photo" Focus="Author.PhotoFocus" VeganVerified="Author.VeganVerified" Size="member-thumbnail" />
+    </a>
+    <div>
+        <a class="forum-byline-name" href="/people/@Author.Id">@Author.Name</a>
+        <time datetime="@Created.ToString("O")" title="@LocalTime.ToString("d MMM yyyy · h:mm tt")">@LocalTime.ToString("d MMM · h:mm tt")</time>
+    </div>
+</div>
+
+@code {
+    private static readonly TimeZoneInfo IndiaTime = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+    [Parameter, EditorRequired] public ForumAuthor Author { get; set; } = default!;
+    [Parameter] public DateTimeOffset Created { get; set; }
+    private DateTimeOffset LocalTime => TimeZoneInfo.ConvertTime(Created, IndiaTime);
+}

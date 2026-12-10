@@ -1,0 +1,58 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@inherits Screen
+
+<div class="forum-picker">
+    <Feedback Error="@Error" />
+    @if (Images.Length > 0)
+    {
+        <ul aria-label="Images to attach">
+            @for (var i = 0; i < Images.Length; i++)
+            {
+                var url = Images[i];
+                var number = i + 1;
+                <li @key="url">
+                    <img src="@url" alt="Image @number to attach" />
+                    <button type="button" aria-label="Remove image @number" title="Remove" disabled="@Disabled" @onclick="() => Remove(url)"><Icon Name="close" /></button>
+                </li>
+            }
+        </ul>
+    }
+    @if (Images.Length < ForumLimits.ImagesPerPost)
+    {
+        <label class="forum-picker-add">
+            <Icon Name="image" />@(Busy ? "Uploading…" : "Add image")
+            <InputFile id="@InputId" @key="uploads" class="sr-only" accept="image/jpeg,image/png,image/webp" OnChange="Upload" disabled="@(Busy || Disabled || !RendererInfo.IsInteractive)" />
+        </label>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string InputId { get; set; } = "";
+    [Parameter] public string[] Images { get; set; } = [];
+    [Parameter] public EventCallback<string[]> ImagesChanged { get; set; }
+    [Parameter] public EventCallback<bool> UploadingChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    private int uploads;
+
+    private Task Upload(InputFileChangeEventArgs e) => Act(async () =>
+    {
+        await UploadingChanged.InvokeAsync(true);
+        try
+        {
+            var (stream, name, contentType) = await ImageResizer.ProcessUpload(JS, e, InputId);
+            await using (stream)
+            {
+                var url = await Platform.Upload(stream, name, contentType);
+                await ImagesChanged.InvokeAsync([.. Images, url]);
+            }
+        }
+        finally
+        {
+            uploads++;
+            await UploadingChanged.InvokeAsync(false);
+        }
+    });
+
+    private Task Remove(string url) => ImagesChanged.InvokeAsync(Images.Where(image => image != url).ToArray());
+}

@@ -1,0 +1,301 @@
+using Microsoft.EntityFrameworkCore;
+using VeganAdda.Contracts;
+using VeganAdda.Web.Features.Forum;
+using VeganAdda.Web.Features.Moderation;
+using VeganAdda.Web.Features.Stats;
+
+namespace VeganAdda.Tests;
+
+[Collection("Postgres")]
+public class ForumTests(DatabaseFixture database)
+{
+    [Fact]
+    public async Task Tags_are_optional_and_suggested_by_popularity_from_visible_discussions()
+    {
+        var starter = await database.Member();
+        var reader = await database.Member();
+        var key = "z" + Guid.NewGuid().ToString("N")[..10];
+        var untagged = Guid.NewGuid();
+        await Call(starter, f => f.SaveTopic(untagged, new("No tags", "Body", "", false), true));
+        Assert.Empty((await Call(reader, f => f.GetDiscussion(untagged, 1))).Topic.Tags);
+
+        await Call(starter, f => f.SaveTopic(Guid.NewGuid(), new("One", "", $"{key}-rare, {key}-common", false), true));
+        await Call(starter, f => f.SaveTopic(Guid.NewGuid(), new("Two", "", $"{key}-common, meal {key}", false), true));
+
+        Assert.Equal(new[] { $"{key}-common", $"meal-{key}", $"{key}-rare" }, await Call(reader, f => f.SuggestTags(key.ToUpperInvariant())));
+        Assert.Empty(await Call(reader, f => f.SuggestTags("  ")));
+        await Fails(401, () => Call(null, f => f.SuggestTags(key)));
+
+        await using var db = database.Db();
+        db.Blocks.Add(new() { Owner = reader, Subject = starter });
+        await db.SaveChangesAsync();
+        Assert.Empty(await Call(reader, f => f.SuggestTags(key)));
+    }
+
+    [Fact]
+    public async Task A_discussion_reopens_where_the_member_stopped_reading()
+    {
+        var starter = await database.Member();
+        var reader = await database.Member();
+        var id = Guid.NewGuid();
+        await Call(starter, f => f.SaveTopic(id, new("Long one", "Body", "", false), true));
+        var replies = Enumerable.Range(0, 18).Select(_ => Guid.NewGuid()).ToArray();
+        foreach (var (reply, number) in replies.Select((reply, number) => (reply, number)))
+            await Call(starter, f => f.AddReply(id, new(reply, $"Reply {number}")));
+
+        var first = await Call(reader, f => f.GetDiscussion(id, 0));
+        Assert.Equal(1, first.Replies.PageNumber);
+        Assert.Null(first.ResumeAt);
+
+        await Call(reader, f => f.MarkRead(id, new(replies[15])));
+        // Scrolling back up never moves the position backwards.
+        await Call(reader, f => f.MarkRead(id, new(replies[2])));
+        var resumed = await Call(reader, f => f.GetDiscussion(id, 0));
+        Assert.Equal(2, resumed.Replies.PageNumber);
+        Assert.Equal(replies[16], resumed.ResumeAt);
+        Assert.True(resumed.ResumeIsNew);
+        Assert.Null((await Call(starter, f => f.GetDiscussion(id, 0))).ResumeAt);
+
+        await Call(reader, f => f.MarkRead(id, new(replies[17])));
+        var caughtUp = await Call(reader, f => f.GetDiscussion(id, 0));
+        Assert.Equal(replies[17], caughtUp.ResumeAt);
+        Assert.False(caughtUp.ResumeIsNew);
+
+        // A link to a reply opens its page, whatever was read.
+        var linked = await Call(reader, f => f.GetDiscussion(id, 1, replies[16]));
+        Assert.Equal(2, linked.Replies.PageNumber);
+        Assert.Equal(replies[16], linked.ResumeAt);
+        Assert.Null((await Call(reader, f => f.GetDiscussion(id, 1, Guid.NewGuid()))).ResumeAt);
+
+        await Call(starter, f => f.RemovePost(id, replies[17]));
+        Assert.Equal(replies[16], (await Call(reader, f => f.GetDiscussion(id, 0))).ResumeAt);
+        await Call(starter, f => f.RemovePost(id, null));
+        await using var db = database.Db();
+        Assert.False(await db.ForumReads.AnyAsync(r => r.ThreadId == id));
+    }
+
+    [Fact]
+    public async Task Posts_and_replies_can_use_their_full_length_plus_quote_links()
+    {
+        var member = await database.Member();
+        var id = Guid.NewGuid();
+        await Call(member, f => f.SaveTopic(id, new("Long", new string('a', 4000), "", false), true));
+        var link = ForumQuotes.PostLink(id, id);
+        var body = $"> Asha wrote ({link}):\n> Hi\n" + new string('b', ForumLimits.ReplyLength - 19);
+
+        await Call(member, f => f.AddReply(id, new(Guid.NewGuid(), body)));
+
+        var saved = await Call(member, f => f.GetDiscussion(id, 1));
+        Assert.Equal(4000, saved.Body.Length);
+        Assert.Equal(body, Assert.Single(saved.Replies.Items).Body);
+        await Fails(400, () => Call(member, f => f.AddReply(id, new(Guid.NewGuid(), body + "bb"))));
+    }
+
+    [Fact]
+    public async Task Tags_are_normalized_and_permissions_follow_current_verification_and_blocks()
+    {
+        var starter = await database.Member(pub: false);
+        var reader = await database.Member();
+        var verified = await database.Member();
+        var id = Guid.NewGuid();
+        var tag = Guid.NewGuid().ToString("N")[..12];
+        var input = new ForumTopicInput("Recipes", "What are you cooking?", $"Meals and Snacks, {tag.ToUpperInvariant()}, {tag}", true);
+        await using var db = database.Db();
+        await db.Profiles.Where(p => p.Id == reader).ExecuteUpdateAsync(s => s.SetProperty(p => p.VeganVerified, false));
+        await db.Profiles.Where(p => p.Id == starter).ExecuteUpdateAsync(s => s
+            .SetProperty(p => p.Photo, "/media/starter.jpg").SetProperty(p => p.PhotoFocusX, 40).SetProperty(p => p.PhotoFocusY, 60));
+        await Call(starter, f => f.SaveTopic(id, input, true));
+
+        await Fails(401, () => Call(null, f => f.GetDiscussion(id, 1)));
+        var listing = await Call(reader, f => f.ListTopics(tag.ToUpperInvariant(), 1));
+        Assert.Equal(new[] { "meals-and-snacks", tag }, Assert.Single(listing.Items).Tags);
+        var discussion = await Call(reader, f => f.GetDiscussion(id, 1));
+        Assert.False(discussion.CanReply);
+        Assert.Equal(input.Body, discussion.Body);
+        foreach (var author in new[] { Assert.Single(listing.Items).Author, discussion.Topic.Author })
+        {
+            Assert.Equal("/media/starter.jpg", author.Photo);
+            Assert.Equal(new PhotoFocus(40, 60), author.PhotoFocus);
+        }
+        await Fails(403, () => Call(reader, f => f.AddReply(id, new(Guid.NewGuid(), "I can still read."))));
+        await Fails(403, () => Call(reader, f => f.SaveTopic(id, input with { VerifiedOnly = false }, false)));
+
+        var draft = new ForumReplyInput(Guid.NewGuid(), "Bean tacos.");
+        await Call(verified, f => f.AddReply(id, draft));
+        await Call(verified, f => f.AddReply(id, draft));
+        Assert.Single((await Call(reader, f => f.GetDiscussion(id, 1))).Replies.Items);
+        Assert.Single(await db.Notifications.Where(n => n.UserId == starter && n.Kind == "forum_reply").ToListAsync());
+        await db.Profiles.Where(p => p.Id == verified).ExecuteUpdateAsync(s => s.SetProperty(p => p.VeganVerified, false));
+        await Fails(403, () => Call(verified, f => f.AddReply(id, new(Guid.NewGuid(), "After removal."))));
+        await Call(starter, f => f.SaveTopic(id, input with { VerifiedOnly = false }, false));
+        Assert.True((await Call(reader, f => f.GetDiscussion(id, 1))).CanReply);
+        await Call(reader, f => f.AddReply(id, new(Guid.NewGuid(), "Dal.")));
+
+        db.Blocks.Add(new() { Owner = verified, Subject = reader });
+        await db.SaveChangesAsync();
+        Assert.Equal(reader, Assert.Single((await Call(reader, f => f.GetDiscussion(id, 1))).Replies.Items).Author.Id);
+        Assert.Equal(1, Assert.Single((await Call(reader, f => f.ListTopics(tag, 1))).Items).ReplyCount);
+        db.Blocks.Add(new() { Owner = reader, Subject = starter });
+        await db.SaveChangesAsync();
+        Assert.Empty((await Call(reader, f => f.ListTopics(tag, 1))).Items);
+        await Fails(404, () => Call(reader, f => f.AddReply(id, new(Guid.NewGuid(), "Blocked."))));
+    }
+
+    [Fact]
+    public async Task Description_can_be_omitted_or_cleared()
+    {
+        var starter = await database.Member();
+        var id = Guid.NewGuid();
+        var input = new ForumTopicInput("Where do you buy tofu?", null, "food", false);
+        await Call(starter, f => f.SaveTopic(id, input, true));
+        Assert.Empty((await Call(starter, f => f.GetDiscussion(id, 1))).Body);
+
+        await Call(starter, f => f.SaveTopic(id, input with { Body = "Looking for a shop in Pune." }, false));
+        await Call(starter, f => f.SaveTopic(id, input with { Body = "  " }, false));
+        Assert.Empty((await Call(starter, f => f.GetDiscussion(id, 1))).Body);
+    }
+
+    [Fact]
+    public async Task Forum_statistics_count_distinct_real_contributors_and_replies_from_others()
+    {
+        var isolated = new DatabaseFixture();
+        await isolated.InitializeAsync();
+        try
+        {
+            var admin = await isolated.Member(admin: true);
+            var starter = await isolated.Member();
+            var responder = await isolated.Member();
+            var demo = await isolated.Member();
+            var id = Guid.NewGuid();
+            var other = Guid.NewGuid();
+            Task<Ok> Forum(Guid id, Func<ForumService, Task<Ok>> action) => isolated.Feature(id, action);
+            await using var db = isolated.Db();
+            await db.Accounts.Where(a => a.Id == demo).ExecuteUpdateAsync(s => s.SetProperty(a => a.Demo, true));
+            await Forum(starter, f => f.SaveTopic(id, new("Cooking", "Recipes", "food", false), true));
+            await Forum(starter, f => f.SaveTopic(other, new("Travel", "Recommendations", "travel", false), true));
+            await Forum(starter, f => f.AddReply(other, new(Guid.NewGuid(), "Adding detail.")));
+            await Forum(responder, f => f.AddReply(id, new(Guid.NewGuid(), "Try dal.")));
+            await Forum(responder, f => f.AddReply(id, new(Guid.NewGuid(), "Or tacos.")));
+            await Forum(demo, f => f.AddReply(other, new(Guid.NewGuid(), "Demo reply.")));
+
+            var stats = await isolated.Feature<StatsService, StatsReport>(admin, f => f.GetStats(7));
+            Assert.Equal(new ForumStats(2, 1), stats.Forum);
+            Assert.Equal(2, stats.Series.Single(s => s.Key == "forum_discussions").Total);
+            Assert.Equal(3, stats.Series.Single(s => s.Key == "forum_replies").Total);
+        }
+        finally { await isolated.DisposeAsync(); }
+    }
+
+    [Fact]
+    public async Task Forum_report_identifies_the_reply_and_admin_removal_leaves_the_discussion_intact()
+    {
+        var starter = await database.Member();
+        var responder = await database.Member();
+        var admin = await database.Member(admin: true);
+        var discussion = Guid.NewGuid();
+        var reply = Guid.NewGuid();
+        await Call(starter, f => f.SaveTopic(discussion, new("Travel", "Where did you go?", "travel", false), true));
+        await Call(responder, f => f.AddReply(discussion, new(reply, "Reported reply")));
+        await Call(starter, f => f.ReportPost(discussion, new(reply, "Spam", null)));
+        await Call(starter, f => f.ReportPost(discussion, new(reply, "Spam", null)));
+        var reports = await database.Feature<ModerationService, AdminData>(admin, f => f.Admin(section: "Reports"));
+        var report = Assert.Single(reports.Reports, r => r.ForumTarget?.DiscussionId == discussion);
+        Assert.Equal(new ForumReportTarget(discussion, true, "Reported reply"), report.ForumTarget! with { Images = null });
+        await Fails(403, () => database.Feature<ModerationService, Ok>(starter, f => f.Moderate(new(report.Id, "remove-forum-post"))));
+        await database.Feature<ModerationService, Ok>(admin, f => f.Moderate(new(report.Id, "remove-forum-post")));
+        Assert.Empty((await Call(starter, f => f.GetDiscussion(discussion, 1))).Replies.Items);
+        await using var db = database.Db();
+        Assert.True(await db.Reports.Where(r => r.Id == report.Id).Select(r => r.Resolved).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Images_must_be_own_uploads_follow_post_visibility_and_are_deleted_with_the_post()
+    {
+        var starter = await database.Member();
+        var responder = await database.Member();
+        var reader = await database.Member();
+        var id = Guid.NewGuid();
+        var cover = Upload(starter);
+        var photo = Upload(responder);
+        var input = new ForumTopicInput("Dinner", null, "food", false, Images: [cover]);
+
+        await Fails(400, () => Call(starter, f => f.SaveTopic(id, input with { Images = [photo] }, true)));
+        await Fails(400, () => Call(starter, f => f.SaveTopic(id, input with { Images = ["https://example.com/a.jpg"] }, true)));
+        await Fails(400, () => Call(starter, f => f.SaveTopic(id, input with { Images = Enumerable.Range(0, 5).Select(_ => Upload(starter)).ToArray() }, true)));
+        await Call(starter, f => f.SaveTopic(id, input, true));
+        await Call(starter, f => f.SaveTopic(id, input with { Title = "Supper", Images = null }, false));
+
+        var reply = Guid.NewGuid();
+        await Fails(400, () => Call(responder, f => f.AddReply(id, new(Guid.NewGuid(), " "))));
+        await Call(responder, f => f.AddReply(id, new(reply, null, [photo])));
+        var discussion = await Call(reader, f => f.GetDiscussion(id, 1));
+        Assert.Equal(new[] { cover }, discussion.Images);
+        Assert.Equal(new[] { photo }, Assert.Single(discussion.Replies.Items).Images);
+        Assert.True(await Call(reader, f => f.CanReadImage(cover)));
+        Assert.True(await Call(reader, f => f.CanReadImage(photo)));
+        Assert.False(await Call(null, f => f.CanReadImage(cover)));
+
+        await using var db = database.Db();
+        db.Blocks.Add(new() { Owner = reader, Subject = starter });
+        await db.SaveChangesAsync();
+        Assert.False(await Call(reader, f => f.CanReadImage(cover)));
+        Assert.False(await Call(reader, f => f.CanReadImage(photo)));
+
+        await Call(starter, f => f.RemovePost(id, null));
+        Assert.False(File.Exists(Path.Combine("uploads", Path.GetFileName(cover))));
+        Assert.False(File.Exists(Path.Combine("uploads", Path.GetFileName(photo))));
+    }
+
+    [Fact]
+    public async Task Each_member_has_one_vote_per_post_and_blocked_voters_are_not_counted()
+    {
+        var starter = await database.Member();
+        var first = await database.Member();
+        var second = await database.Member();
+        var id = Guid.NewGuid();
+        var reply = Guid.NewGuid();
+        var tag = Guid.NewGuid().ToString("N")[..12];
+        await Call(starter, f => f.SaveTopic(id, new("Votes", null, tag, true), true));
+        await Call(starter, f => f.AddReply(id, new(reply, "A reply")));
+
+        await Call(first, f => f.Vote(id, new(null, 1)));
+        Assert.Equal(new ForumScore(1, 1), await Call(first, f => f.Vote(id, new(null, 1))));
+        Assert.Equal(new ForumScore(2, 1), await Call(second, f => f.Vote(id, new(null, 1))));
+        Assert.Equal(new ForumScore(0, -1), await Call(second, f => f.Vote(id, new(null, -1))));
+        Assert.Equal(new ForumScore(-1, -1), await Call(second, f => f.Vote(id, new(reply, -1))));
+        await Fails(400, () => Call(first, f => f.Vote(id, new(null, 2))));
+        await Fails(404, () => Call(first, f => f.Vote(id, new(Guid.NewGuid(), 1))));
+        await Fails(401, () => Call(null, f => f.Vote(id, new(null, 1))));
+
+        var discussion = await Call(first, f => f.GetDiscussion(id, 1));
+        Assert.Equal((0, 1), (discussion.Topic.Score, discussion.Topic.MyVote));
+        var item = Assert.Single(discussion.Replies.Items);
+        Assert.Equal((-1, 0), (item.Score, item.MyVote));
+        var listed = Assert.Single((await Call(second, f => f.ListTopics(tag, 1))).Items);
+        Assert.Equal((0, -1), (listed.Score, listed.MyVote));
+
+        await using var db = database.Db();
+        db.Blocks.Add(new() { Owner = first, Subject = second });
+        await db.SaveChangesAsync();
+        Assert.Equal(1, (await Call(first, f => f.GetDiscussion(id, 1))).Topic.Score);
+        Assert.Equal(new ForumScore(0, 0), await Call(second, f => f.Vote(id, new(reply, 0))));
+
+        await Call(starter, f => f.RemovePost(id, null));
+        Assert.False(await db.ForumVotes.AnyAsync(v => v.ThreadId == id));
+    }
+
+    // Stands in for the upload endpoint: the file plus the marker that records who uploaded it.
+    private static string Upload(Guid owner)
+    {
+        Directory.CreateDirectory("uploads");
+        var name = Guid.NewGuid().ToString("N") + ".jpg";
+        File.WriteAllText(Path.Combine("uploads", name), "");
+        File.WriteAllText(Path.Combine("uploads", name + ".owner-" + owner.ToString("N")), "");
+        return "/media/" + name;
+    }
+
+    private Task<T> Call<T>(Guid? member, Func<ForumService, Task<T>> operation) => database.Feature(member, operation);
+
+    private static async Task Fails(int status, Func<Task> action) =>
+        Assert.Equal(status, (await Assert.ThrowsAsync<ApiException>(action)).Status);
+}

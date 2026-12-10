@@ -1,0 +1,73 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="forum-textbox" @ref="root">
+    <div class="forum-toolbar" role="toolbar" aria-label="Formatting">
+        <button type="button" data-format="bold" aria-label="Bold" title="Bold (Ctrl+B)" aria-pressed="false"><strong>B</strong></button>
+        <button type="button" data-format="italic" aria-label="Italic" title="Italic (Ctrl+I)" aria-pressed="false"><em>I</em></button>
+        <button type="button" data-format="underline" aria-label="Underline" title="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
+        <button type="button" data-format="strikeThrough" aria-label="Strikethrough" title="Strikethrough" aria-pressed="false"><s>S</s></button>
+        <button type="button" data-emoji-toggle aria-label="Add emoji" title="Add emoji" aria-expanded="false"><img class="emoji" src="@ForumEmoji.StillImage("🙂")" alt="" /></button>
+    </div>
+    <div class="forum-emojis" role="group" aria-label="Emoji" hidden>
+        @foreach (var emoji in ForumEmoji.All)
+        {
+            <button type="button" data-emoji="@emoji"><img class="emoji" src="@ForumEmoji.StillImage(emoji)" alt="@emoji" loading="lazy" /></button>
+        }
+    </div>
+    @* The script owns what is inside this box, so nothing is rendered here. *@
+    <div class="forum-input" id="@Id" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="@LabelId" data-placeholder="@Placeholder"></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public string LabelId { get; set; } = "";
+    /// <summary>The post as it is stored.</summary>
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "";
+
+    private ElementReference root;
+    private DotNetObjectReference<ForumTextBox>? self;
+    private string? shown;
+    private bool focus;
+
+    /// <summary>Puts the cursor after the last word once the box has next been drawn.</summary>
+    public void FocusEnd() => focus = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("forumEditor.attach", root, self);
+        }
+        // Only redraw the box when the text was changed from outside it, so typing keeps its place.
+        if (shown != Value)
+        {
+            shown = Value;
+            await JS.InvokeVoidAsync("forumEditor.set", root, ForumFormat.ToEditorHtml(Value));
+        }
+        if (focus)
+        {
+            focus = false;
+            await JS.InvokeVoidAsync("forumEditor.focusEnd", root);
+        }
+    }
+
+    [JSInvokable]
+    public Task Changed(string value)
+    {
+        shown = value;
+        return ValueChanged.InvokeAsync(value);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (self is null) return;
+        try { await JS.InvokeVoidAsync("forumEditor.detach", root); }
+        catch (JSDisconnectedException) { }
+        self.Dispose();
+    }
+}

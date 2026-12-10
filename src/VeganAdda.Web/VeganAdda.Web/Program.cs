@@ -62,6 +62,7 @@ builder.Services.AddScoped<IActor, HttpActor>(); builder.Services.AddCommunityFe
 builder.Services.AddScoped(s => VeganAdda.Web.Client.PrerenderedReads.Recording(s.GetRequiredService<Microsoft.AspNetCore.Components.PersistentComponentState>()));
 builder.Services.AddScoped<ICommunityApi, ServerApi>();
 builder.Services.AddScoped<ServerFeatures>();
+builder.Services.AddScoped<VeganAdda.UI.PrivateReplyDraft>();
 builder.Services.AddScoped<IMessagingApi>(s => s.GetRequiredService<ServerFeatures>());
 builder.Services.AddScoped<ISavedApi>(s => s.GetRequiredService<ServerFeatures>());
 builder.Services.AddScoped<IVerificationApi>(s => s.GetRequiredService<ServerFeatures>());
@@ -69,6 +70,7 @@ builder.Services.AddScoped<IEventsApi>(s => s.GetRequiredService<ServerFeatures>
 builder.Services.AddScoped<IProfilePhoneApi>(s => s.GetRequiredService<ServerFeatures>());
 builder.Services.AddScoped<IModerationApi>(s => s.GetRequiredService<ServerFeatures>());
 builder.Services.AddScoped<IStatsApi>(s => s.GetRequiredService<ServerFeatures>());
+builder.Services.AddScoped<IForumApi>(s => s.GetRequiredService<ServerFeatures>());
 builder.Services.AddScoped<IProfilesApi>(s => s.GetRequiredService<ServerFeatures>()); builder.Services.AddScoped<IPlatform, ServerPlatform>();
 builder.Services.AddScoped<IChangeBus, ChangeBus>();
 builder.Services.AddSingleton<FirebaseIdentityVerifier>();
@@ -121,7 +123,7 @@ builder.Services.AddRateLimiter(o =>
         }
         if (!ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/auth") && !ctx.Request.Path.StartsWithSegments("/hubs"))
             return RateLimitPartition.GetNoLimiter("static-and-pages");
-        var sensitive = HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsDelete(ctx.Request.Method);
+        var sensitive = HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method) || HttpMethods.IsDelete(ctx.Request.Method);
         var message = sensitive && ctx.Request.Path.Value?.EndsWith("/messages", StringComparison.Ordinal) == true;
         var transport = ctx.Request.Path.StartsWithSegments("/hubs");
         var readmark = sensitive && ctx.Request.Path.StartsWithSegments("/api/conversations") && ctx.Request.Path.Value!.EndsWith("/read", StringComparison.Ordinal);

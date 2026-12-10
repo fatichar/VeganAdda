@@ -5,6 +5,7 @@
 @inject IJSRuntime JS
 @inject IMessagingApi MessagingApi
 @inject IVerificationApi VerificationApi
+@inject PrivateReplyDraft PrivateDraft
 <PageTitle>Messages · VeganAdda</PageTitle>
 <h1 class="sr-only">Messages</h1>
 <Feedback Error="@Error" Success="@Success" />
@@ -50,7 +51,7 @@ else
                 @foreach (var c in conversations)
                 {
                     <a class="conversation @(c.Key == Key ? "selected" : "") @(c.Unread > 0 ? "has-unread" : "")" href="/messages/@c.Key" aria-current="@(c.Key == Key ? "page" : null)" @key="c.Key">
-                        <Avatar Name="@c.Name" Photo="@c.Photo" VeganVerified="@c.VeganVerified" /><div class="conversation-copy"><div class="conversation-top"><strong>@c.Name</strong><small title="@Date(c.Updated)">@InboxTimestamp.Format(c.Updated, DateTimeOffset.UtcNow)</small></div><div class="conversation-preview"><p>@c.Latest</p>@if (c.Unread > 0) { <span class="count" aria-label="@($"{c.Unread} unread messages")">@c.Unread</span> }</div></div>
+                        <Avatar Name="@c.Name" Photo="@c.Photo" VeganVerified="@c.VeganVerified" /><div class="conversation-copy"><div class="conversation-top"><strong>@c.Name</strong><small title="@Date(c.Updated)">@InboxTimestamp.Format(c.Updated, DateTimeOffset.UtcNow)</small></div><div class="conversation-preview"><p>@ForumQuotes.Preview(c.Latest)</p>@if (c.Unread > 0) { <span class="count" aria-label="@($"{c.Unread} unread messages")">@c.Unread</span> }</div></div>
                     </a>
                 }
                 @if (moreChats)
@@ -116,7 +117,7 @@ else
                         {
                             @if (item.Message is { } message)
                             {
-                                <div class="message-row @(message.SenderId == Session.Id ? "mine" : "")" @key="message.Id"><div class="message-bubble">@message.Text</div><small>@Date(message.SentAt) @(message.SenderId == Session.Id ? "· Sent" : "")</small></div>
+                                <div class="message-row @(message.SenderId == Session.Id ? "mine" : "")" @key="message.Id"><div class="message-bubble"><MessageBody Text="@message.Text" /></div><small>@Date(message.SentAt) @(message.SenderId == Session.Id ? "· Sent" : "")</small></div>
                             }
                             else if (item.Activity is { } activity && item.Card is { } card)
                             {
@@ -125,7 +126,7 @@ else
                         }
                         @foreach (var item in pending.Values.Where(p => p.Key == Key).ToList())
                         {
-                            <div class="message-row mine"><div class="message-bubble">@item.Text</div><small>@(item.Rejected ? "Not sent" : item.Failed ? "Failed to send" : "Sending…")</small>@if (item.Rejected) { <button class="text-button" @onclick="() => pending.Remove(item.Id)">Discard</button> } else if (item.Failed) { <button class="text-button" @onclick="() => SendPending(item)">Retry message</button> }</div>
+                            <div class="message-row mine"><div class="message-bubble"><MessageBody Text="@item.Text" /></div><small>@(item.Rejected ? "Not sent" : item.Failed ? "Failed to send" : "Sending…")</small>@if (item.Rejected) { <button class="text-button" @onclick="() => pending.Remove(item.Id)">Discard</button> } else if (item.Failed) { <button class="text-button" @onclick="() => SendPending(item)">Retry message</button> }</div>
                         }
                     </div>
                     @if (SelectedPersonId is { } pendingReferralPersonId)
@@ -148,7 +149,7 @@ else
                     }
                     else if (messagePage.CanMessage)
                     {
-                        <MessageComposer @key="Key" Sending="@sending" Submitted="SendText" />
+                        <MessageComposer @key="Key" Sending="@sending" Submitted="SendText" Quote="@PrivateDraft.For(Key)" QuoteRemoved="PrivateDraft.Clear" />
                     }
                     else if (Selected?.ReferralOnly == true && SelectedPersonId is { } referralProfile)
                     {

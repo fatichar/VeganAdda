@@ -1,0 +1,422 @@
+@page "/forum/{Id:guid}"
+@using Microsoft.JSInterop
+@inherits Screen
+@inject IForumApi Forum
+@inject IProfilesApi Profiles
+@inject PrivateReplyDraft PrivateDraft
+@inject IJSRuntime JS
+
+<PageTitle>@(discussion?.Topic.Title ?? "Forum discussion") · VeganAdda</PageTitle>
+<div class="forum-discussion" id="forum-top">
+    <a class="forum-back" href="/forum"><Icon Name="arrow_back" />All discussions</a>
+    <Feedback Error="@Error" Success="@Success" />
+    @if (!Loaded || (Busy && discussion is null))
+    {
+        <p class="loading" role="status">Loading discussion…</p>
+    }
+    else if (Session?.Id is null && Error == "")
+    {
+        <Empty Title="Sign in to read this discussion" Text="Join VeganAdda to read and reply in the Forum.">
+            <a class="button" href="@($"/signin?returnUrl={E(Current)}")">Sign in</a>
+        </Empty>
+    }
+    else if (discussion is { } item)
+    {
+        var topic = item.Topic;
+        <article class="forum-post forum-opening" id="forum-opening">
+            <header class="forum-post-header">
+                <ForumByline Author="topic.Author" Created="topic.Created" />
+                @if (MayRemove(topic.Author.Id))
+                {
+                    <details class="forum-menu" data-menu>
+                        <summary aria-label="Discussion actions" title="Discussion actions"><Icon Name="more_horiz" /></summary>
+                        <div class="forum-menu-items">
+                            @if (Session?.Id == topic.Author.Id)
+                            {
+                                <a href="/forum/@Id/edit">Edit discussion</a>
+                            }
+                            <button type="button" disabled="@Busy" @onclick="() => ChooseAction(null, remove: true)">Delete discussion</button>
+                        </div>
+                    </details>
+                }
+            </header>
+            <h1>@topic.Title</h1>
+            @if (item.Body.Length > 0)
+            {
+                <ForumBody Id="@BodyId(topic.Id)" Text="@item.Body" QuoteOpened="OpenQuote" />
+            }
+            <ForumImages Images="item.Images" />
+            <ForumTags Tags="topic.Tags" />
+            <div class="forum-actions">
+                <ForumVotes Subject="discussion" Score="topic.Score" MyVote="topic.MyVote" Disabled="Busy" Voted="value => Vote(null, value)" />
+                @if (item.CanReply && item.Body.Length > 0)
+                {
+                    <button type="button" class="forum-action-button" data-quote="@BodyId(topic.Id)" data-quote-post="@BodyId(topic.Id)" aria-label="Quote discussion" @onclick="() => Quote(topic.Id, topic.Author.Name, item.Body)"><Icon Name="format_quote" />Quote</button>
+                }
+                @if (Session?.Id != topic.Author.Id)
+                {
+                    <button type="button" class="forum-action-button" data-quote="@BodyId(topic.Id)" aria-label="@($"Reply privately to {topic.Author.Name}")" disabled="@Busy" @onclick="() => ReplyPrivately(topic.Id, topic.Author, item.Body)"><Icon Name="chat_bubble" />Reply privately</button>
+                }
+                <ShareLink @key="topic.Id" Label="Share" Title="@topic.Title" Path="@($"forum/{topic.Id:D}")" ButtonClass="forum-action-button" />
+                @if (Session?.Id != topic.Author.Id)
+                {
+                    <button type="button" class="forum-action-button forum-report" aria-label="Report discussion" disabled="@Busy" @onclick="() => ChooseAction(null, remove: false)"><Icon Name="flag" />Report</button>
+                }
+            </div>
+        </article>
+
+        <section aria-labelledby="forum-replies">
+            <h2 id="forum-replies" tabindex="-1">@topic.ReplyCount @(topic.ReplyCount == 1 ? "reply" : "replies")</h2>
+            @foreach (var reply in item.Replies.Items)
+            {
+                @if (item.ResumeIsNew && item.ResumeAt == reply.Id)
+                {
+                    <p class="forum-new-divider" id="forum-new" @key="@("new")">New since you last read</p>
+                }
+                <article class="forum-post @(item.ResumeAt == reply.Id && !item.ResumeIsNew ? "forum-focused" : "")" id="@($"reply-{reply.Id}")" @key="reply.Id">
+                    <header class="forum-post-header">
+                        <ForumByline Author="reply.Author" Created="reply.Created" />
+                        @if (MayRemove(reply.Author.Id))
+                        {
+                            <details class="forum-menu" data-menu>
+                                <summary aria-label="Reply actions" title="Reply actions"><Icon Name="more_horiz" /></summary>
+                                <div class="forum-menu-items">
+                                    <button type="button" disabled="@Busy" @onclick="() => ChooseAction(reply.Id, remove: true)">Delete reply</button>
+                                </div>
+                            </details>
+                        }
+                    </header>
+                    @if (reply.Body.Length > 0)
+                    {
+                        <ForumBody Id="@BodyId(reply.Id)" Text="@reply.Body" QuoteOpened="OpenQuote" />
+                    }
+                    <ForumImages Images="reply.Images" />
+                    <div class="forum-actions" data-read-post="@reply.Id">
+                        <ForumVotes Subject="reply" Score="reply.Score" MyVote="reply.MyVote" Disabled="Busy" Voted="value => Vote(reply.Id, value)" />
+                        @if (item.CanReply && reply.Body.Length > 0)
+                        {
+                            <button type="button" class="forum-action-button" data-quote="@BodyId(reply.Id)" data-quote-post="@BodyId(reply.Id)" aria-label="@($"Quote {reply.Author.Name}")" @onclick="() => Quote(reply.Id, reply.Author.Name, reply.Body)"><Icon Name="format_quote" />Quote</button>
+                        }
+                        @if (Session?.Id != reply.Author.Id)
+                        {
+                            <button type="button" class="forum-action-button" data-quote="@BodyId(reply.Id)" aria-label="@($"Reply privately to {reply.Author.Name}")" disabled="@Busy" @onclick="() => ReplyPrivately(reply.Id, reply.Author, reply.Body)"><Icon Name="chat_bubble" />Reply privately</button>
+                        }
+                        @if (Session?.Id != reply.Author.Id)
+                        {
+                            <button type="button" class="forum-action-button forum-report" aria-label="Report reply" disabled="@Busy" @onclick="() => ChooseAction(reply.Id, remove: false)"><Icon Name="flag" />Report</button>
+                        }
+                    </div>
+                </article>
+            }
+            <Pagination PageNumber="item.Replies.PageNumber" PageSize="item.Replies.PageSize" Total="item.Replies.Total" Busy="Busy" PageChanged="Load" />
+            @if (item.CanReply)
+            {
+                <form class="forum-post forum-composer" @onsubmit="Reply" @onsubmit:preventDefault>
+                    <span id="forum-reply-label" class="forum-composer-label">Your reply</span>
+                    <ForumTextBox @ref="composer" Id="forum-reply" LabelId="forum-reply-label" Placeholder="Share your thoughts…" @bind-Value="replyBody" />
+                    <p class="forum-composer-help">To quote part of a post, select the words and press Quote.</p>
+                    @if (Excess > 0)
+                    {
+                        <p class="forum-composer-help" role="alert">Your reply is @Excess characters too long.</p>
+                    }
+                    @if (quoteProblem.Length > 0)
+                    {
+                        <p class="forum-composer-help" role="alert">@quoteProblem</p>
+                    }
+                    <div class="forum-composer-footer">
+                        <ForumImagePicker @key="replyDraft" InputId="forum-reply-image" @bind-Images="replyImages" UploadingChanged="value => uploading = value" Disabled="Busy" />
+                        <button type="submit" class="button small-button" disabled="@(Busy || uploading || Excess > 0)">Post reply</button>
+                    </div>
+                </form>
+            }
+            else if (topic.Closed)
+            {
+                <p class="notice">This discussion is closed to new replies.</p>
+            }
+            else
+            {
+                <p class="notice">Only verified vegans can reply to this discussion.</p>
+            }
+        </section>
+        @if (connectWith is { } other)
+        {
+            <div class="modal-backdrop">
+                <section class="modal" role="dialog" aria-modal="true" aria-labelledby="forum-connect-title">
+                    <h2 id="forum-connect-title">Connect with @other.Name first</h2>
+                    <p>Private messages are between connected members. Once you're connected, press Reply privately again.</p>
+                    <div class="actions">
+                        <button type="button" class="secondary" @onclick="() => connectWith = null">Cancel</button>
+                        <a class="button" href="@($"/people/{other.Id}?action=connect")">Connect</a>
+                    </div>
+                </section>
+            </div>
+        }
+        @if (removing || reporting)
+        {
+            <div class="modal-backdrop">
+                <section class="modal" role="dialog" aria-modal="true" aria-labelledby="forum-action-title">
+                    <h2 id="forum-action-title">@(removing ? "Delete" : "Report") @(actionReplyId.HasValue ? "reply" : "discussion")</h2>
+                    <Feedback Error="@Error" />
+                    @if (removing)
+                    {
+                        <p>@(actionReplyId.HasValue ? "This reply will be permanently deleted." : "This discussion and its replies will be permanently deleted.")</p>
+                        <div class="actions">
+                            <button type="button" class="secondary" disabled="@Busy" @onclick="ResetAction">Cancel</button>
+                            <button type="button" class="danger-button" disabled="@Busy" @onclick="Remove">Delete</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <form @onsubmit="Report" @onsubmit:preventDefault>
+                            <label for="forum-report-reason">Reason</label>
+                            <select id="forum-report-reason" required @bind="reason">
+                                <option value="">Choose a reason</option>
+                                @foreach (var entry in ReportReasons.All)
+                                {
+                                    <option value="@entry">@entry</option>
+                                }
+                            </select>
+                            <label for="forum-report-details">Details (optional)</label>
+                            <textarea id="forum-report-details" maxlength="1000" rows="3" @bind="details"></textarea>
+                            <div class="actions">
+                                <button type="button" class="secondary" disabled="@Busy" @onclick="ResetAction">Cancel</button>
+                                <button type="submit" class="button" disabled="@Busy">Send report</button>
+                            </div>
+                        </form>
+                    }
+                </section>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] public Guid? Post { get; set; }
+    private ForumAuthor? connectWith;
+    private string? scrollTo;
+    private IReadOnlyList<ForumReply>? watched;
+    private DotNetObjectReference<ForumDiscussionPage>? reader;
+    private ForumDiscussion? discussion;
+    private Guid replyDraft;
+    private string replyBody = "", reason = "", details = "", quoteProblem = "";
+    private ForumTextBox? composer;
+    private string[] replyImages = [];
+    private int Excess => ForumQuotes.LengthWithoutLinks(replyBody) - ForumLimits.ReplyLength;
+    private bool removing, reporting, uploading;
+    private Guid? actionReplyId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        discussion = null;
+        connectWith = null;
+        scrollTo = null;
+        replyBody = Success = quoteProblem = "";
+        replyImages = [];
+        uploading = false;
+        replyDraft = Guid.NewGuid();
+        ResetAction();
+        if (Session?.BasicProfileComplete != true) return;
+        await Run(async () =>
+        {
+            discussion = await Forum.GetDiscussion(Id, Post is null ? 0 : 1, Post);
+            if (discussion.ResumeAt is { } resume) scrollTo = discussion.ResumeIsNew ? "forum-new" : $"reply-{resume}";
+        });
+    }
+
+    private Task Load(int page) => Run(async () => discussion = await Forum.GetDiscussion(Id, page));
+    private bool MayRemove(Guid author) => Session?.Id == author || Session?.IsAdmin == true;
+
+    private Task Reply() => Act(async () =>
+    {
+        await Forum.AddReply(Id, new(replyDraft, replyBody, replyImages));
+        replyDraft = Guid.NewGuid();
+        replyBody = quoteProblem = "";
+        replyImages = [];
+        Success = "Reply posted.";
+        discussion = await Forum.GetDiscussion(Id, 10000);
+    });
+
+    private static string BodyId(Guid post) => $"forum-body-{post}";
+
+    // Quotes the text selected in that post, or the whole post when nothing is selected.
+    private async Task Quote(Guid post, string author, string body)
+    {
+        var selected = await JS.InvokeAsync<string>("forumQuotes.selection", BodyId(post));
+        // A selection is plain text; a whole post keeps its formatting.
+        var text = string.IsNullOrWhiteSpace(selected) ? ForumQuotes.OwnWords(body) : ForumFormat.Escape(selected);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            quoteProblem = "Select the part you want to quote, then press Quote.";
+        }
+        else
+        {
+            var draft = ForumQuotes.Append(replyBody, author, text, ForumQuotes.PostLink(Id, post));
+            if (ForumQuotes.LengthWithoutLinks(draft) > ForumLimits.ReplyLength)
+            {
+                quoteProblem = "That quote is too long to fit. Select a shorter part.";
+            }
+            else
+            {
+                replyBody = draft;
+                quoteProblem = "";
+            }
+        }
+        composer?.FocusEnd();
+    }
+
+    // Scrolls to the quoted post without leaving the page, so a reply being written is kept.
+    private async Task OpenQuote(string source)
+    {
+        if (discussion is not { } current) return;
+        if (!source.StartsWith($"/forum/{Id:D}?", StringComparison.OrdinalIgnoreCase)
+            || !Guid.TryParse(source.AsSpan(source.LastIndexOf('=') + 1), out var post))
+        {
+            Nav.NavigateTo(source);
+            return;
+        }
+        if (post == current.Topic.Id)
+        {
+            scrollTo = "forum-opening";
+        }
+        else if (current.Replies.Items.Any(reply => reply.Id == post))
+        {
+            discussion = current with { ResumeAt = post, ResumeIsNew = false };
+            scrollTo = $"reply-{post}";
+        }
+        else
+        {
+            // The post is on another page of replies.
+            await Run(async () =>
+            {
+                var found = await Forum.GetDiscussion(Id, 1, post);
+                if (found.ResumeAt == post)
+                {
+                    discussion = found;
+                    scrollTo = $"reply-{post}";
+                }
+                else
+                {
+                    Error = "The quoted post is no longer available.";
+                    scrollTo = "forum-top";
+                }
+            });
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+        if (scrollTo is { } element && discussion is not null)
+        {
+            scrollTo = null;
+            await JS.InvokeVoidAsync("forumReading.show", element);
+        }
+        if (discussion is { } shown && !ReferenceEquals(watched, shown.Replies.Items))
+        {
+            watched = shown.Replies.Items;
+            reader ??= DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("forumReading.watch", reader, shown.Topic.Id);
+        }
+    }
+
+    /// <summary>Called by the page script once a reply has been scrolled through.</summary>
+    [JSInvokable]
+    public async Task Seen(Guid discussionId, Guid replyId)
+    {
+        try
+        {
+            await Forum.MarkForumRead(discussionId, new(replyId));
+        }
+        catch (Exception error) when (error is ApiException or HttpRequestException or OperationCanceledException)
+        {
+            // Losing a reading position is not worth interrupting the reader.
+        }
+    }
+
+    public override void Dispose()
+    {
+        if (reader is not null) _ = StopWatching(reader);
+        base.Dispose();
+    }
+
+    private async Task StopWatching(DotNetObjectReference<ForumDiscussionPage> reference)
+    {
+        try { await JS.InvokeVoidAsync("forumReading.stop"); }
+        catch (JSDisconnectedException) { }
+        finally { reference.Dispose(); }
+    }
+
+    // Opens a chat with the author, quoting the selected text or the post.
+    private async Task ReplyPrivately(Guid post, ForumAuthor author, string body)
+    {
+        var selected = await JS.InvokeAsync<string>("forumQuotes.selection", BodyId(post));
+        var text = !string.IsNullOrWhiteSpace(selected) ? selected : ForumFormat.ToPlain(ForumQuotes.OwnWords(body));
+        if (string.IsNullOrWhiteSpace(text)) text = discussion?.Topic.Title ?? "A forum post";
+        await Act(async () =>
+        {
+            if (Session?.Id is not { } me) return;
+            if ((await Profiles.GetPerson(author.Id)).Relationship != "connected")
+            {
+                connectWith = author;
+                return;
+            }
+            var key = string.CompareOrdinal(me.ToString(), author.Id.ToString()) < 0 ? $"{me:N}_{author.Id:N}" : $"{author.Id:N}_{me:N}";
+            PrivateDraft.Set(key, ForumQuotes.ForPrivateMessage(author.Name, text, ForumQuotes.PostLink(Id, post), discussion?.Topic.Title ?? ""));
+            Nav.NavigateTo($"/messages/{key}");
+        });
+    }
+
+    private Task Vote(Guid? replyId, int value) => Act(async () =>
+    {
+        var result = await Forum.VoteOnForumPost(Id, new(replyId, value));
+        if (discussion is not { } current) return;
+        discussion = replyId is null
+            ? current with { Topic = current.Topic with { Score = result.Score, MyVote = result.MyVote } }
+            : current with
+            {
+                Replies = current.Replies with
+                {
+                    Items = current.Replies.Items
+                        .Select(reply => reply.Id == replyId ? reply with { Score = result.Score, MyVote = result.MyVote } : reply)
+                        .ToList()
+                }
+            };
+    });
+
+    private void ChooseAction(Guid? replyId, bool remove)
+    {
+        ResetAction();
+        actionReplyId = replyId;
+        removing = remove;
+        reporting = !remove;
+    }
+
+    private void ResetAction()
+    {
+        removing = reporting = false;
+        actionReplyId = null;
+        reason = details = Error = "";
+    }
+
+    private Task Remove() => Act(async () =>
+    {
+        var reply = actionReplyId;
+        await Forum.RemoveForumPost(Id, reply);
+        ResetAction();
+        if (!reply.HasValue)
+        {
+            Nav.NavigateTo("/forum");
+            return;
+        }
+        Success = "Reply deleted.";
+        discussion = await Forum.GetDiscussion(Id, discussion?.Replies.PageNumber ?? 1);
+    });
+
+    private Task Report() => Act(async () =>
+    {
+        await Forum.ReportForumPost(Id, new(actionReplyId, reason, details));
+        ResetAction();
+        Success = "Report sent to the community team.";
+    });
+}

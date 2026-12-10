@@ -24,6 +24,17 @@ else if (report != null) {
             <article class="card"><div class="section-heading"><h2>@s.Label</h2><strong>@s.Total</strong></div><BarChart Days="s.Days" Label="@s.Label" /></article>
         }
     </section>
+    @if (report.Forum is { } forum)
+    {
+        <section class="card stats-wide">
+            <h2>Forum engagement</h2>
+            <dl>
+                <dt>Unique contributors</dt><dd>@forum.Contributors</dd>
+                <dt>New discussions with a reply from another member</dt><dd>@forum.DiscussionsWithReplies</dd>
+            </dl>
+            <p class="small muted">Counts existing posts and replies during the selected period.</p>
+        </section>
+    }
     <section class="card stats-wide"><h2>Member funnel</h2><p class="small muted">Current totals, all time.</p>
         @foreach (var step in report.Funnel) {
             <div class="funnel-row"><span>@step.Label</span><progress class="funnel-bar" max="100" value="@Percent(step.Count)" aria-label="@step.Label share of accounts">@Percent(step.Count)%</progress><strong>@step.Count</strong></div>

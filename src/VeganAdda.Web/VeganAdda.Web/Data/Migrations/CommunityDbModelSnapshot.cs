@@ -217,6 +217,145 @@ namespace VeganAdda.Web.Data.Migrations
                     b.ToTable("EventPublicationBatches");
                 });
 
+            modelBuilder.Entity("VeganAdda.Web.Data.ForumPost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(6000)
+                        .HasColumnType("character varying(6000)");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<string[]>("Images")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<Guid>("ThreadId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("Images");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Images"), "gin");
+
+                    b.HasIndex("ThreadId", "Created", "Id");
+
+                    b.ToTable("ForumPosts");
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ForumRead", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ThreadId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("PostCreated")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId", "ThreadId");
+
+                    b.HasIndex("ThreadId");
+
+                    b.ToTable("ForumReads");
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ForumThread", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<bool>("Closed")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<string[]>("Images")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<string[]>("Tags")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
+
+                    b.Property<bool>("VerifiedOnly")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("Images");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Images"), "gin");
+
+                    b.HasIndex("Tags");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Tags"), "gin");
+
+                    b.HasIndex("Created", "Id");
+
+                    b.ToTable("ForumThreads");
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ForumVote", b =>
+                {
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PostId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ThreadId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Value")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TargetId", "UserId");
+
+                    b.HasIndex("PostId");
+
+                    b.HasIndex("ThreadId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ForumVotes");
+                });
+
             modelBuilder.Entity("VeganAdda.Web.Data.Gathering", b =>
                 {
                     b.Property<Guid>("Id")
@@ -725,6 +864,12 @@ namespace VeganAdda.Web.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasDefaultValue("");
 
+                    b.Property<Guid?>("ForumPostId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ForumThreadId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(600)
@@ -747,6 +892,8 @@ namespace VeganAdda.Web.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ForumThreadId");
 
                     b.HasIndex("ReporterId");
 
@@ -933,6 +1080,65 @@ namespace VeganAdda.Web.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("VeganAdda.Web.Data.ForumPost", b =>
+                {
+                    b.HasOne("VeganAdda.Web.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VeganAdda.Web.Data.ForumThread", null)
+                        .WithMany()
+                        .HasForeignKey("ThreadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ForumRead", b =>
+                {
+                    b.HasOne("VeganAdda.Web.Data.ForumThread", null)
+                        .WithMany()
+                        .HasForeignKey("ThreadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VeganAdda.Web.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ForumThread", b =>
+                {
+                    b.HasOne("VeganAdda.Web.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ForumVote", b =>
+                {
+                    b.HasOne("VeganAdda.Web.Data.ForumPost", null)
+                        .WithMany()
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("VeganAdda.Web.Data.ForumThread", null)
+                        .WithMany()
+                        .HasForeignKey("ThreadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VeganAdda.Web.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("VeganAdda.Web.Data.Gathering", b =>
                 {
                     b.HasOne("VeganAdda.Web.Data.Account", null)
@@ -1047,6 +1253,11 @@ namespace VeganAdda.Web.Data.Migrations
 
             modelBuilder.Entity("VeganAdda.Web.Data.Report", b =>
                 {
+                    b.HasOne("VeganAdda.Web.Data.ForumThread", null)
+                        .WithMany()
+                        .HasForeignKey("ForumThreadId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("VeganAdda.Web.Data.Account", null)
                         .WithMany()
                         .HasForeignKey("ReporterId")
@@ -1090,11 +1301,6 @@ namespace VeganAdda.Web.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("VeganAdda.Web.Data.ProfileReminderBatch", b =>
-                {
-                    b.Navigation("Deliveries");
-                });
-
             modelBuilder.Entity("VeganAdda.Web.Data.VerifiedProfilePhone", b =>
                 {
                     b.HasOne("VeganAdda.Web.Data.Profile", null)
@@ -1102,6 +1308,11 @@ namespace VeganAdda.Web.Data.Migrations
                         .HasForeignKey("VeganAdda.Web.Data.VerifiedProfilePhone", "ProfileId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ProfileReminderBatch", b =>
+                {
+                    b.Navigation("Deliveries");
                 });
 
             modelBuilder.Entity("VeganAdda.Web.Data.VerificationRequest", b =>

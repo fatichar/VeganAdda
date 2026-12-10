@@ -1,0 +1,16 @@
+@if (Images.Length > 0)
+{
+    <ul class="forum-images @(Images.Length == 1 ? "single" : "")" aria-label="Attached images">
+        @for (var i = 0; i < Images.Length; i++)
+        {
+            var number = i + 1;
+            <li @key="Images[i]">
+                <a href="@Images[i]" target="_blank" rel="noopener"><img src="@Images[i]" alt="Attached image @number" loading="lazy" /></a>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public string[] Images { get; set; } = [];
+}

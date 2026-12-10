@@ -2,8 +2,18 @@ using VeganAdda.Contracts;
 
 namespace VeganAdda.Web.Client;
 
-public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi
+public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi, IForumApi
 {
+    public Task<Page<ForumTopic>> ListTopics(string tag, int page) => transport.Get<Page<ForumTopic>>(ReadRoutes.ForumTopics(tag, page));
+    public Task<string[]> SuggestForumTags(string prefix) => transport.Get<string[]>($"forum/tags?prefix={Uri.EscapeDataString(prefix)}");
+    public Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null) => transport.Get<ForumDiscussion>(ReadRoutes.ForumDiscussion(id, page, post));
+    public Task<Ok> MarkForumRead(Guid id, ForumReadInput input) => transport.Send<Ok>($"forum/{id}/read", input, "PUT");
+    public Task<Ok> SaveTopic(Guid id, ForumTopicInput input, bool create) => transport.Send<Ok>($"forum/{id}", input, create ? "POST" : "PUT");
+    public Task<Ok> AddReply(Guid id, ForumReplyInput input) => transport.Send<Ok>($"forum/{id}/replies", input);
+    public Task<Ok> RemoveForumPost(Guid id, Guid? replyId)
+        => transport.Send<Ok>(replyId is { } reply ? $"forum/{id}/replies/{reply}" : $"forum/{id}", method: "DELETE");
+    public Task<Ok> ReportForumPost(Guid id, ForumReportInput input) => transport.Send<Ok>($"forum/{id}/reports", input);
+    public Task<ForumScore> VoteOnForumPost(Guid id, ForumVoteInput input) => transport.Send<ForumScore>($"forum/{id}/vote", input, "PUT");
     public Task<ProfilePhone> GetPhone() => transport.Get<ProfilePhone>(ReadRoutes.Phone);
     public Task<ProfilePhoneAuthorization> AuthorizePhone(FirebaseLoginInput proof)
         => transport.Send<ProfilePhoneAuthorization>("profile/phone/authorize", proof);

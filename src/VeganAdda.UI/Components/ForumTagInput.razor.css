@@ -1,0 +1,16 @@
+input { min-height: 40px; padding: .5rem .65rem; border-radius: 7px; font-size: max(.93rem, 16px); }
+
+.tag-suggestions { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; padding: 0; margin: .4rem 0 0; }
+
+.tag-suggestions button {
+    min-height: 32px;
+    padding: .2rem .75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    background: var(--soft);
+    color: var(--text);
+    font-size: max(.82rem, 13px);
+    overflow-wrap: anywhere;
+}
+
+.tag-suggestions button:hover { border-color: var(--green); background: var(--green-100); color: var(--green); }

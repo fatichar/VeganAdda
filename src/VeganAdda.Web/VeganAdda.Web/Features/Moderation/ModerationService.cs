@@ -5,6 +5,7 @@ using VeganAdda.Web.Data;
 using VeganAdda.Web.Features.Shared;
 using VeganAdda.Web.Features.Referrals;
 using VeganAdda.Web.Features.Events;
+using VeganAdda.Web.Features.Forum;
 using VeganAdda.Web.Observability;
 using VeganAdda.Web.Services;
 
@@ -30,7 +31,21 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         var reportsQuery = db.Reports.AsQueryable();
         var reportsTotal = await reportsQuery.CountAsync();
         var reportsPage = section == "Reports" ? Math.Min(page, Math.Max(1, (reportsTotal + pageSize - 1) / pageSize)) : 1;
-        var reports = section == "Reports" ? await reportsQuery.OrderByDescending(r => r.Created).ThenByDescending(r => r.Id).Skip((reportsPage - 1) * pageSize).Take(pageSize).Select(r => new ReportView(r.Id, r.ReporterId == null ? "Deleted account" : "Member", r.SubjectId ?? Guid.Empty, r.SubjectId == null ? "Deleted account" : db.Accounts.Where(a => a.Id == r.SubjectId).Select(a => a.Name).FirstOrDefault() ?? "Unavailable", r.Reason, r.Resolved, r.Created, r.Details, r.Screenshot)).ToListAsync() : [];
+        var reports = section == "Reports"
+            ? await reportsQuery.OrderByDescending(r => r.Created).ThenByDescending(r => r.Id)
+                .Skip((reportsPage - 1) * pageSize).Take(pageSize)
+                .Select(r => new ReportView(r.Id, r.ReporterId == null ? "Deleted account" : "Member", r.SubjectId ?? Guid.Empty,
+                    r.SubjectId == null ? "Deleted account" : db.Accounts.Where(a => a.Id == r.SubjectId).Select(a => a.Name).FirstOrDefault() ?? "Unavailable",
+                    r.Reason, r.Resolved, r.Created, r.Details, r.Screenshot,
+                    r.ForumThreadId == null ? null : new ForumReportTarget(r.ForumThreadId.Value, r.ForumPostId != null,
+                        r.ForumPostId == null
+                            ? db.ForumThreads.Where(t => t.Id == r.ForumThreadId).Select(t => t.Body == "" ? t.Title : t.Body).FirstOrDefault()
+                            : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Body).FirstOrDefault(),
+                        r.ForumPostId == null
+                            ? db.ForumThreads.Where(t => t.Id == r.ForumThreadId).Select(t => t.Images).FirstOrDefault()
+                            : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Images).FirstOrDefault())))
+                .ToListAsync()
+            : [];
         var members = db.Accounts.AsQueryable();
         var reviewableProfiles = ReviewableProfiles();
         members = verification switch
@@ -161,6 +176,7 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         if (input.Action == "confirm-vegan") return await ReviewProfile(new(input.Id, true));
         if (input.Action == "remove-vegan-verification") return await ReviewProfile(new(input.Id, false, "Vegan verification removed by an administrator."));
         var affected = new HashSet<Guid> { input.Id };
+        if (input.Action == "remove-forum-post") return await RemoveReportedForumPost(input.Id, me.Id);
         if (input.Action == "resolve")
         {
             var report = await db.Reports.FindAsync(input.Id) ?? throw Missing(); report.Resolved = true; report.ResolvedAt = DateTimeOffset.UtcNow;
@@ -204,6 +220,32 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         if (input.Action == "resolve") lifecycle.RecordSubject(LifecycleEvent.ReportResolved, "report", input.Id, me.Id);
         else lifecycle.Record(ModerationEvent(input.Action), input.Id, me.Id);
         affected.UnionWith(await db.Accounts.Where(a => a.Admin && !a.Suspended).Select(a => a.Id).ToListAsync()); await changes.Changed(affected.ToArray()); return new Ok();
+    }
+
+    private async Task<Ok> RemoveReportedForumPost(Guid reportId, Guid adminId)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var discussionId = await db.Reports.Where(r => r.Id == reportId).Select(r => r.ForumThreadId).SingleOrDefaultAsync();
+        if (discussionId is not { } threadId) throw Missing();
+        await PairLock(ForumService.LockKey(threadId));
+        var report = await db.Reports.SingleOrDefaultAsync(r => r.Id == reportId && r.ForumThreadId == threadId && !r.Resolved)
+            ?? throw Missing();
+        report.Resolved = true;
+        report.ResolvedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        var images = report.ForumPostId is { } reported
+            ? await db.ForumPosts.Where(p => p.Id == reported && p.ThreadId == threadId).Select(p => p.Images).SingleOrDefaultAsync() ?? []
+            : await ForumImageFiles.InDiscussion(db, threadId, CancellationToken.None);
+        if (report.ForumPostId is { } replyId)
+            await db.ForumPosts.Where(p => p.Id == replyId && p.ThreadId == threadId).ExecuteDeleteAsync();
+        else
+            await db.ForumThreads.Where(t => t.Id == threadId).ExecuteDeleteAsync();
+        await tx.CommitAsync();
+        await ForumImageFiles.DeleteUnused(db, config, images, CancellationToken.None);
+        lifecycle.RecordSubject(LifecycleEvent.ReportResolved, "report", reportId, adminId);
+        var admins = await db.Accounts.Where(a => a.Admin && !a.Suspended).Select(a => a.Id).ToArrayAsync();
+        await changes.Changed(ChangeArea.Notifications, admins);
+        return new();
     }
     private static LifecycleEvent ModerationEvent(string action) => action switch
     {

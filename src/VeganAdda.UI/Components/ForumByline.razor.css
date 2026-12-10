@@ -1,0 +1,6 @@
+.forum-byline { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+.forum-byline > a { display: inline-flex; flex: none; border-radius: 50%; }
+.forum-byline > div { display: grid; min-width: 0; line-height: 1.35; }
+.forum-byline-name { color: var(--text); font-weight: 700; font-size: .95rem; }
+.forum-byline-name:hover { text-decoration: underline; }
+.forum-byline time { color: var(--muted); font-size: max(.77rem, 12px); }

@@ -13,8 +13,20 @@ namespace VeganAdda.Web.Services;
 
 // Each overlapping prerender operation has an independent DbContext. Typed results
 // need no serialization round-trip through the path-based compatibility adapter.
-public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads prerendered) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi
+public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads prerendered) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi, IForumApi
 {
+    public Task<Page<ForumTopic>> ListTopics(string tag, int page)
+        => Read(ReadRoutes.ForumTopics(tag, page), () => Call<Features.Forum.ForumService, Page<ForumTopic>>(s => s.ListTopics(tag, page)));
+    public Task<string[]> SuggestForumTags(string prefix) => Call<Features.Forum.ForumService, string[]>(s => s.SuggestTags(prefix));
+    public Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null)
+        => Read(ReadRoutes.ForumDiscussion(id, page, post), () => Call<Features.Forum.ForumService, ForumDiscussion>(s => s.GetDiscussion(id, page, post)));
+    public Task<Ok> MarkForumRead(Guid id, ForumReadInput input) => Call<Features.Forum.ForumService, Ok>(s => s.MarkRead(id, input));
+    public Task<Ok> SaveTopic(Guid id, ForumTopicInput input, bool create)
+        => Call<Features.Forum.ForumService, Ok>(s => s.SaveTopic(id, input, create));
+    public Task<Ok> AddReply(Guid id, ForumReplyInput input) => Call<Features.Forum.ForumService, Ok>(s => s.AddReply(id, input));
+    public Task<Ok> RemoveForumPost(Guid id, Guid? replyId) => Call<Features.Forum.ForumService, Ok>(s => s.RemovePost(id, replyId));
+    public Task<Ok> ReportForumPost(Guid id, ForumReportInput input) => Call<Features.Forum.ForumService, Ok>(s => s.ReportPost(id, input));
+    public Task<ForumScore> VoteOnForumPost(Guid id, ForumVoteInput input) => Call<Features.Forum.ForumService, ForumScore>(s => s.Vote(id, input));
     public Task<ProfilePhone> GetPhone() => Read(ReadRoutes.Phone, () => Call<ProfilePhoneService, ProfilePhone>(service => service.GetPhone()));
     public Task<ProfilePhoneAuthorization> AuthorizePhone(FirebaseLoginInput proof)
         => Call<ProfilePhoneService, ProfilePhoneAuthorization>(service => service.Authorize(proof));

@@ -66,6 +66,19 @@ public sealed class StatsService(FeatureContext context) : FeatureService(contex
         var counters = await db.ActivityCounters.Where(c => c.Day >= from && c.Day <= to)
             .Select(c => new { c.Day, c.Kind, c.Count }).ToListAsync();
 
+        var realIds = real.Select(a => a.Id);
+        var realThreads = db.ForumThreads.Where(t => realIds.Contains(t.AuthorId));
+        var threadsInRange = realThreads.Where(t => t.Created >= fromTime && t.Created < toTime);
+        var postsInRange = db.ForumPosts.Where(p => p.Created >= fromTime && p.Created < toTime
+            && realIds.Contains(p.AuthorId) && realThreads.Any(t => t.Id == p.ThreadId));
+        var forumTopics = await threadsInRange.GroupBy(t => DateOnly.FromDateTime(t.Created.UtcDateTime))
+            .Select(g => new DayRow(g.Key, g.Count())).ToListAsync();
+        var forumReplies = await postsInRange.GroupBy(p => DateOnly.FromDateTime(p.Created.UtcDateTime))
+            .Select(g => new DayRow(g.Key, g.Count())).ToListAsync();
+        var forumContributors = await threadsInRange.Select(t => t.AuthorId).Union(postsInRange.Select(p => p.AuthorId)).CountAsync();
+        var forumWithReplies = await threadsInRange.CountAsync(t =>
+            postsInRange.Any(p => p.ThreadId == t.Id && p.AuthorId != t.AuthorId));
+
         List<DayCount> Fill(IEnumerable<(DateOnly Day, int N)> rows)
         {
             var map = rows.GroupBy(r => r.Day).ToDictionary(g => g.Key, g => g.Sum(r => r.N));
@@ -87,6 +100,8 @@ public sealed class StatsService(FeatureContext context) : FeatureService(contex
             new("messages", "Messages sent", FromRows(messages)),
             new("event_joins", "Event attendance", FromCounter(ActivityKind.EventJoined)),
             new("reports", "Reports opened", FromRows(reports)),
+            new("forum_discussions", "Forum discussions", FromRows(forumTopics)),
+            new("forum_replies", "Forum replies", FromRows(forumReplies)),
         };
 
         var profiles = db.Profiles.Where(p => !excluded.Contains(p.Id));
@@ -102,7 +117,8 @@ public sealed class StatsService(FeatureContext context) : FeatureService(contex
         var activitySince = await db.AccountActivity.MinAsync(x => (DateOnly?)x.Day);
         var countersSince = await db.ActivityCounters.MinAsync(x => (DateOnly?)x.Day);
         return new(from, to, new(dau, wau, mau, mau == 0 ? null : Math.Round((double)dau / mau, 3), members),
-            Fill(daily.Select(d => (d.Day, d.Count))), series, funnel, await Retention(to, activitySince), activitySince, countersSince);
+            Fill(daily.Select(d => (d.Day, d.Count))), series, funnel, await Retention(to, activitySince), activitySince, countersSince,
+            new(forumContributors, forumWithReplies));
     }
 
     // Signup-week cohorts retained on exactly day 1, 7 and 30 after signup. Only cohorts created after

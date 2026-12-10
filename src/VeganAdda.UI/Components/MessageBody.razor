@@ -1,0 +1,30 @@
+@{ var blocks = ForumQuotes.Parse(Text); }
+@if (blocks.Any(block => block.Source is not null))
+{
+    @foreach (var block in blocks)
+    {
+        if (block.Source is { } source)
+        {
+            <a class="message-quote" href="@source">
+                <strong title="@block.Thread">@(block.Thread ?? "Forum post")</strong>
+                <small>@block.QuotedAuthor wrote:</small>
+                <span>@Draw(block.Text)</span>
+            </a>
+        }
+        else
+        {
+            <span class="message-reply">@Draw(block.Text)</span>
+        }
+    }
+}
+else
+{
+    @Draw(Text)
+}
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    // Safe as markup: everything but the emoji pictures is encoded.
+    private static MarkupString Draw(string text) => (MarkupString)ForumEmoji.ToHtml(text);
+}

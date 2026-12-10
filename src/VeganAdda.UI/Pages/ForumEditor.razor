@@ -1,0 +1,93 @@
+@page "/forum/new"
+@page "/forum/{Id:guid}/edit"
+@inherits Screen
+@inject IForumApi Forum
+
+<PageTitle>@Heading · VeganAdda</PageTitle>
+<div class="forum-editor">
+    <a class="forum-editor-back" href="@Back"><Icon Name="arrow_back" />@(Id is null ? "All discussions" : "Back to discussion")</a>
+    <h1>@Heading</h1>
+    <Feedback Error="@Error" Success="@Success" />
+    @if (!Loaded || (Busy && !canEdit))
+    {
+        <p class="loading" role="status">Loading discussion…</p>
+    }
+    else if (Session?.Id is null && Error == "")
+    {
+        <a class="button" href="@($"/signin?returnUrl={E(Current)}")">Sign in to continue</a>
+    }
+    else if (canEdit)
+    {
+        <form @onsubmit="Save" @onsubmit:preventDefault>
+            <label for="topic-title">Title</label>
+            <input id="topic-title" required maxlength="120" @bind="title" />
+            <span id="topic-body-label" class="forum-editor-label">Description (optional)</span>
+            <ForumTextBox @key="@($"body-{draftId}")" Id="topic-body" LabelId="topic-body-label" @bind-Value="body" />
+            @if (Excess > 0)
+            {
+                <p class="muted" role="alert">The description is @Excess characters too long.</p>
+            }
+            <label for="topic-image">Images (optional, up to @ForumLimits.ImagesPerPost)</label>
+            <ForumImagePicker @key="draftId" InputId="topic-image" @bind-Images="images" UploadingChanged="value => uploading = value" Disabled="Busy" />
+            <label for="topic-tags">Tags (optional)</label>
+            <ForumTagInput @key="@($"tags-{draftId}")" InputId="topic-tags" @bind-Value="tags" />
+            <p id="topic-tags-help" class="muted">Up to five tags, separated by commas.</p>
+            <label for="topic-audience">Who can reply?</label>
+            <select id="topic-audience" @bind="audience">
+                <option value="members">Any member</option>
+                <option value="verified">Verified vegans only</option>
+            </select>
+            <p class="muted">The discussion remains readable to eligible members. The reply rule also applies to you.</p>
+            @if (Id is not null)
+            {
+                <label class="check-row"><input type="checkbox" @bind="closed" />Close to new replies</label>
+            }
+            <button class="button small-button" type="submit" disabled="@(Busy || uploading || Excess > 0)">@(Id is null ? "Post discussion" : "Save changes")</button>
+        </form>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    private Guid draftId;
+    private string title = "", body = "", tags = "", audience = "members";
+    private string[] images = [];
+    private bool closed, canEdit, uploading;
+    private int Excess => body.Length - ForumLimits.ReplyLength;
+    private string Heading => Id is null ? "Start a discussion" : "Edit discussion";
+    private string Back => Id is null ? "/forum" : $"/forum/{Id}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        draftId = Guid.NewGuid();
+        title = body = tags = "";
+        audience = "members";
+        images = [];
+        closed = canEdit = uploading = false;
+        if (Session?.Id is not { } member || !Session.BasicProfileComplete) return;
+        if (Id is not { } id)
+        {
+            canEdit = true;
+            return;
+        }
+        await Run(async () =>
+        {
+            var discussion = await Forum.GetDiscussion(id, 1);
+            if (discussion.Topic.Author.Id != member) throw new ApiException(403, "Only the discussion starter can edit it.");
+            title = discussion.Topic.Title;
+            body = discussion.Body;
+            images = discussion.Images;
+            tags = string.Join(", ", discussion.Topic.Tags);
+            audience = discussion.Topic.VerifiedOnly ? "verified" : "members";
+            closed = discussion.Topic.Closed;
+            canEdit = true;
+        });
+    }
+
+    private Task Save() => Act(async () =>
+    {
+        var id = Id ?? draftId;
+        await Forum.SaveTopic(id, new(title, body, tags, audience == "verified", closed, images), Id is null);
+        Nav.NavigateTo($"/forum/{id}");
+    });
+}

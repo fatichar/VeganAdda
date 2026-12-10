@@ -1,0 +1,101 @@
+@page "/forum"
+@inherits Screen
+@inject IForumApi Forum
+
+<PageTitle>Forum · VeganAdda</PageTitle>
+<div class="forum-page">
+    <header class="forum-header">
+        <h1>Forum</h1>
+        @if (Session?.Id is not null)
+        {
+            <a class="button small-button" href="/forum/new"><Icon Name="add" />Start a discussion</a>
+        }
+    </header>
+    <Feedback Error="@Error" Success="@Success" />
+    @if (!Loaded || (Busy && topics is null))
+    {
+        <p class="loading" role="status">Loading discussions…</p>
+    }
+    else if (Session?.Id is null && Error == "")
+    {
+        <Empty Title="Join the discussion" Text="Sign in to read Forum and take part.">
+            <a class="button" href="@($"/signin?returnUrl={E(Current)}")">Sign in</a>
+        </Empty>
+    }
+    else if (Session?.Id is not null)
+    {
+        <form class="forum-filter" @onsubmit="ApplyFilter" @onsubmit:preventDefault>
+            <label class="sr-only" for="forum-tag">Find discussions by tag</label>
+            <div>
+                <input id="forum-tag" @bind="filter" maxlength="32" placeholder="Filter by tag" />
+                <button type="submit" class="secondary small-button" disabled="@Busy">Find</button>
+            </div>
+        </form>
+        @if (!string.IsNullOrWhiteSpace(Tag))
+        {
+            <div class="forum-filter-summary">
+                <span>Showing discussions tagged <strong>@Tag</strong></span>
+                <a class="text-button" href="/forum">Clear filter</a>
+            </div>
+        }
+        @if (topics is { Total: 0 })
+        {
+            <Empty Title="No discussions found" Text="@(string.IsNullOrWhiteSpace(Tag) ? "Start a discussion to get the Forum going." : "Try a different tag or browse all discussions.")" />
+        }
+        else if (topics is not null)
+        {
+            <ul class="forum-topics" aria-label="Discussions">
+                @foreach (var topic in topics.Items)
+                {
+                    <li class="forum-topic" @key="topic.Id">
+                        <Avatar Name="@topic.Author.Name" Photo="@topic.Author.Photo" Focus="topic.Author.PhotoFocus" VeganVerified="topic.Author.VeganVerified" Size="member-thumbnail" />
+                        <div class="forum-topic-main">
+                            <h2><a href="/forum/@topic.Id">@topic.Title</a></h2>
+                            <p class="forum-topic-meta">
+                                <a href="/people/@topic.Author.Id">@topic.Author.Name</a>
+                                <span aria-hidden="true">·</span>
+                                <time datetime="@topic.Created.ToString("O")">@Date(topic.Created)</time>
+                                @if (topic.Closed || topic.VerifiedOnly)
+                                {
+                                    <span class="forum-topic-badge">
+                                        <Icon Name="@(topic.Closed ? "lock" : "verified")" />@(topic.Closed ? "Closed" : "Verified replies only")
+                                    </span>
+                                }
+                            </p>
+                            <ForumTags Tags="topic.Tags" />
+                        </div>
+                        <div class="forum-topic-stats">
+                        <span class="forum-topic-score" title="Score" aria-label="@($"Score {topic.Score}")"><Icon Name="arrow_upward" />@topic.Score</span>
+                        <a class="forum-topic-replies" href="@($"/forum/{topic.Id}#forum-replies")" aria-label="@($"{topic.ReplyCount} {(topic.ReplyCount == 1 ? "reply" : "replies")} to {topic.Title}")">
+                            <Icon Name="chat_bubble" />
+                            <strong>@topic.ReplyCount</strong>
+                        </a>
+                        </div>
+                    </li>
+                }
+            </ul>
+            <Pagination PageNumber="topics.PageNumber" PageSize="topics.PageSize" Total="topics.Total" Busy="Busy" PageChanged="Load" />
+        }
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Tag { get; set; }
+    private Page<ForumTopic>? topics;
+    private string filter = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        filter = Tag ?? "";
+        topics = null;
+        if (Session?.BasicProfileComplete == true) await Load(1);
+    }
+
+    private Task Load(int page) => Run(async () => topics = await Forum.ListTopics(Tag ?? "", page));
+
+    private void ApplyFilter()
+    {
+        var tag = filter.Trim();
+        Nav.NavigateTo(tag.Length == 0 ? "/forum" : $"/forum?tag={E(tag)}");
+    }
+}

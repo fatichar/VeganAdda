@@ -264,6 +264,8 @@ public class Notification
 /// <summary>A safety or conduct report.</summary>
 public class Report
 {
+    public Guid? ForumThreadId { get; set; }
+    public Guid? ForumPostId { get; set; }
     /// <summary>Report identifier.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
     /// <summary>Reporting member, if signed in.</summary>
@@ -351,6 +353,10 @@ public class VerificationReferral
 }
 public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(options)
 {
+    public DbSet<ForumThread> ForumThreads => Set<ForumThread>();
+    public DbSet<ForumPost> ForumPosts => Set<ForumPost>();
+    public DbSet<ForumVote> ForumVotes => Set<ForumVote>();
+    public DbSet<ForumRead> ForumReads => Set<ForumRead>();
     public DbSet<VerificationReferral> VerificationReferrals => Set<VerificationReferral>();
     public DbSet<VerificationRequest> VerificationRequests => Set<VerificationRequest>();
     public DbSet<ProfileReminderBatch> ProfileReminderBatches => Set<ProfileReminderBatch>();
@@ -423,6 +429,22 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         b.Entity<Notification>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Report>().HasOne<Account>().WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<Report>().HasOne<Account>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<ForumThread>().HasOne<Account>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ForumThread>().HasIndex(x => new { x.Created, x.Id });
+        b.Entity<ForumThread>().HasIndex(x => x.Tags).HasMethod("gin");
+        b.Entity<ForumPost>().HasOne<ForumThread>().WithMany().HasForeignKey(x => x.ThreadId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ForumPost>().HasOne<Account>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ForumPost>().HasIndex(x => new { x.ThreadId, x.Created, x.Id });
+        b.Entity<ForumThread>().HasIndex(x => x.Images).HasMethod("gin");
+        b.Entity<ForumPost>().HasIndex(x => x.Images).HasMethod("gin");
+        b.Entity<ForumRead>().HasKey(x => new { x.UserId, x.ThreadId });
+        b.Entity<ForumRead>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ForumRead>().HasOne<ForumThread>().WithMany().HasForeignKey(x => x.ThreadId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ForumVote>().HasKey(x => new { x.TargetId, x.UserId });
+        b.Entity<ForumVote>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ForumVote>().HasOne<ForumThread>().WithMany().HasForeignKey(x => x.ThreadId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ForumVote>().HasOne<ForumPost>().WithMany().HasForeignKey(x => x.PostId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Report>().HasOne<ForumThread>().WithMany().HasForeignKey(x => x.ForumThreadId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<Gathering>().HasOne<Account>().WithMany().HasForeignKey(x => x.SubmittedBy).OnDelete(DeleteBehavior.SetNull);
         b.Entity<Gathering>().HasOne<Account>().WithMany().HasForeignKey(x => x.ContactId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<GatheringContact>().HasKey(x => new { x.EventId, x.MemberId });
@@ -439,6 +461,8 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         b.Entity<ReferralInvite>().HasIndex(x => x.ReferredId).IsUnique();
         foreach (var e in b.Model.GetEntityTypes()) foreach (var p in e.GetProperties())
             if (p.ClrType == typeof(string)) p.SetMaxLength(p.Name is "Bio" or "Description" or "Text" ? 4000 : 600);
+        b.Entity<ForumThread>().Property(x => x.Body).HasMaxLength(ForumLimits.ReplyLength);
+        b.Entity<ForumPost>().Property(x => x.Body).HasMaxLength(ForumLimits.StoredReplyLength);
         b.Entity<Gathering>().Property(x => x.ContactPhone).HasMaxLength(16);
         b.Entity<VerificationRequest>().Property(r => r.Explanation).HasMaxLength(4000);
         b.Entity<Relationship>().Property(r => r.IntroductionKeyId).HasMaxLength(32);

@@ -1,0 +1,16 @@
+.forum-body { display: grid; gap: .6rem; margin-top: .6rem; font-size: max(.98rem, 15px); line-height: 1.6; }
+.forum-body p { white-space: pre-wrap; margin: 0; }
+
+.forum-body blockquote {
+    margin: 0;
+    padding: .45rem .75rem;
+    border-inline-start: 3px solid var(--green);
+    border-radius: 0 var(--r-control) var(--r-control) 0;
+    background: var(--soft);
+    color: var(--muted);
+    font-size: .93em;
+}
+
+.forum-body cite { display: block; margin-bottom: .15rem; font-style: normal; font-weight: 700; font-size: .86em; color: var(--text); }
+.forum-body cite a { display: inline-flex; align-items: center; gap: .25rem; min-height: 1.75rem; color: var(--green); text-decoration: underline; text-underline-offset: .15em; }
+.forum-body cite a ::deep .material-symbols-outlined { font-size: 15px; }

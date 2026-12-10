@@ -1,0 +1,7 @@
+.forum-votes { display: inline-flex; align-items: center; border-radius: var(--r-pill); background: var(--soft); }
+.forum-votes button { display: grid; place-items: center; width: 38px; height: 34px; min-height: 34px; padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); }
+.forum-votes button:hover:not(:disabled) { background: var(--green-100); color: var(--green); }
+.forum-votes button ::deep .material-symbols-outlined { font-size: 19px; }
+.forum-votes .forum-vote-up[aria-pressed="true"] { background: var(--green); color: var(--on-accent); }
+.forum-votes .forum-vote-down[aria-pressed="true"] { background: var(--clay); color: var(--on-clay); }
+.forum-score { min-width: 1.6rem; text-align: center; font-size: .88rem; font-weight: 700; color: var(--text); }

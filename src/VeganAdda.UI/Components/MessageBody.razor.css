@@ -1,0 +1,18 @@
+.message-quote {
+    display: block;
+    margin-bottom: .4rem;
+    padding: .35rem .6rem;
+    border-inline-start: 3px solid currentColor;
+    border-radius: 4px;
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    color: inherit;
+    font-size: .9em;
+    /* The bubble keeps line breaks, which would also show the spacing in this markup. */
+    white-space: normal;
+}
+
+.message-quote:hover { background: color-mix(in srgb, currentColor 16%, transparent); text-decoration: none; }
+.message-quote strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .92em; }
+.message-quote small { display: block; color: inherit; font-size: .82em; opacity: .8; }
+.message-quote > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; white-space: pre-wrap; }
+.message-reply { display: block; white-space: pre-wrap; }

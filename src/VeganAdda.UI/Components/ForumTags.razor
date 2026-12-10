@@ -1,0 +1,13 @@
+@if (Tags.Length > 0)
+{
+    <ul class="forum-tags" aria-label="Discussion tags">
+        @foreach (var tag in Tags)
+        {
+            <li><a href="@($"/forum?tag={Uri.EscapeDataString(tag)}")">@tag</a></li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public string[] Tags { get; set; } = [];
+}

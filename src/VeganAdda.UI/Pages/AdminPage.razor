@@ -186,12 +186,33 @@ else {
         @if (data.Reports.Count == 0) { <Empty Icon="shield" Title="No reports to review" Text="Member reports will appear here." /> }
         @foreach (var report in data.Reports) {
             <article class="card"><div class="section-heading"><h3>@report.Subject</h3><span class="badge">@(report.Resolved ? "Resolved" : "Needs review")</span></div><p><strong>@report.Reason</strong></p>@if (report.Details != "") { <p style="white-space: pre-wrap">@report.Details</p> }@if (report.Screenshot != null) { <a href="@report.Screenshot" target="_blank" rel="noopener">View screenshot</a> }<small>@Date(report.Created)</small>
-            @if (!report.Resolved) { <div class="actions"><button class="secondary" @onclick='() => Moderate(report.Id, "resolve")'>Mark reviewed</button>@if (report.SubjectId != Guid.Empty) { <button class="danger-button" @onclick='() => Moderate(report.SubjectId, "suspend")'>Suspend member</button> }</div> }</article>
+            @if (report.ForumTarget is { } target)
+            {
+                <p><a href="/forum/@target.DiscussionId">Open forum discussion</a></p>
+                <p class="muted">@(target.IsReply ? "Reported reply" : "Reported discussion")</p>
+                <blockquote class="reported-forum-content">@(target.Body is { } reported ? ForumFormat.ToPlain(reported) : "This post has been deleted.")</blockquote>
+                <ForumImages Images="target.Images ?? []" />
+            }
+            @if (!report.Resolved) {
+                <div class="actions">
+                    <button class="secondary" @onclick='() => Moderate(report.Id, "resolve")'>Mark reviewed</button>
+                    @if (report.ForumTarget?.Body is not null) {
+                        @if (pendingForumRemoval == report.Id) {
+                            <button class="secondary" @onclick="() => pendingForumRemoval = null">Cancel</button>
+                            <button class="danger-button" disabled="@Busy" @onclick='() => Moderate(report.Id, "remove-forum-post")'>Confirm deletion and resolve report</button>
+                        } else {
+                            <button class="danger-button" @onclick="() => pendingForumRemoval = report.Id">Delete reported @(report.ForumTarget.IsReply ? "reply" : "discussion and its replies")</button>
+                        }
+                    }
+                    @if (report.SubjectId != Guid.Empty) { <button class="danger-button" @onclick='() => Moderate(report.SubjectId, "suspend")'>Suspend member</button> }
+                </div>
+            }</article>
         }
         <Pagination PageNumber="@reportsPage" PageSize="@pageSize" Total="@data.ReportsTotal" Busy="@Busy" PageChanged="SetPage" />
     }
 }
 @code {
+    Guid? pendingForumRemoval;
     string country = "", state = "", city = ""; ProfileInput eventPlace = new(); ProfileInput? adminProfile; bool locationBusy, bulkActionsOpen, bulkRunning; BulkActionSummary? bulkResult; string? pendingBulkAction; Guid? openMemberActions; Dictionary<Guid, AdminPerson> selectedMembers = []; AdminData? data; EventInput? edit; string tab = "Members", memberVerification = "pending"; int eventsPage = 1, membersPage = 1, reportsPage = 1, pageSize = 20; Guid? expandedMember; ProfileReview? memberProfile; DateTime? start, end; Dictionary<Guid, string> reviewNotes = [];
     IJSObjectReference? memberActionsModule; DotNetObjectReference<AdminPage>? memberActionsReference;
     bool initialized, restoring, viewStateReady;

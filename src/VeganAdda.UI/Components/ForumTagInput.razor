@@ -1,0 +1,79 @@
+@implements IDisposable
+@inject IForumApi Forum
+
+<input @ref="input" id="@InputId" maxlength="250" autocomplete="off" aria-describedby="@($"{InputId}-help")" value="@Value" @oninput="Typed" />
+@if (suggestions.Length > 0)
+{
+    <ul class="tag-suggestions" aria-label="Suggested tags">
+        @foreach (var tag in suggestions)
+        {
+            <li @key="tag"><button type="button" @onclick="() => Choose(tag)">@tag</button></li>
+        }
+    </ul>
+}
+
+@code {
+    private const int DebounceMilliseconds = 300;
+
+    [Parameter, EditorRequired] public string InputId { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    private ElementReference input;
+    private CancellationTokenSource? pending;
+    private string[] suggestions = [];
+
+    private async Task Typed(ChangeEventArgs change)
+    {
+        var text = change.Value?.ToString() ?? "";
+        var token = Restart();
+        await ValueChanged.InvokeAsync(text);
+
+        var parts = text.Split(',');
+        var prefix = parts[^1].Trim();
+        var chosen = parts[..^1].Select(Slug).Where(tag => tag.Length > 0).ToHashSet();
+        if (prefix.Length == 0 || chosen.Count >= 5)
+        {
+            suggestions = [];
+            return;
+        }
+        try
+        {
+            // Only the last keystroke in a burst reaches the server.
+            await Task.Delay(DebounceMilliseconds, token);
+            var found = await Forum.SuggestForumTags(prefix);
+            if (!token.IsCancellationRequested) suggestions = found.Where(tag => !chosen.Contains(tag)).ToArray();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is ApiException or HttpRequestException)
+        {
+            // Suggestions are a convenience; the member can still type the tag.
+            suggestions = [];
+        }
+    }
+
+    private async Task Choose(string tag)
+    {
+        Restart();
+        var earlier = Value.Split(',')[..^1].Select(part => part.Trim()).Where(part => part.Length > 0);
+        suggestions = [];
+        await ValueChanged.InvokeAsync(string.Join(", ", earlier.Append(tag)) + ", ");
+        await input.FocusAsync();
+    }
+
+    private static string Slug(string value) => value.Trim().Replace(' ', '-').ToLowerInvariant();
+
+    private CancellationToken Restart()
+    {
+        pending?.Cancel();
+        pending?.Dispose();
+        pending = new();
+        return pending.Token;
+    }
+
+    public void Dispose()
+    {
+        pending?.Cancel();
+        pending?.Dispose();
+    }
+}

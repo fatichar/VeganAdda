@@ -1,0 +1,32 @@
+<div class="forum-body" id="@Id">
+    @foreach (var block in ForumQuotes.Parse(Text))
+    {
+        if (block.IsQuote)
+        {
+            <blockquote>
+                @if (block.QuotedAuthor is { } author)
+                {
+                    if (block.Source is { } source)
+                    {
+                        <cite><a href="@source" title="Go to the original post" @onclick="() => QuoteOpened.InvokeAsync(source)" @onclick:preventDefault>@author wrote: <Icon Name="arrow_upward" /></a></cite>
+                    }
+                    else
+                    {
+                        <cite>@author wrote:</cite>
+                    }
+                }
+                <p>@((MarkupString)ForumFormat.ToHtml(block.Text))</p>
+            </blockquote>
+        }
+        else
+        {
+            <p>@((MarkupString)ForumFormat.ToHtml(block.Text))</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public EventCallback<string> QuoteOpened { get; set; }
+}

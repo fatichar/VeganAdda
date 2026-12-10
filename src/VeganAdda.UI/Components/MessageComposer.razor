@@ -2,15 +2,32 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 <form class="composer-form" @ref="form" @onsubmit="Send" @onsubmit:preventDefault>
+    @if (Quote is not null)
+    {
+        <div class="composer-quote">
+            @foreach (var block in ForumQuotes.Parse(Quote))
+            {
+                <p>
+                    <strong>@(block.Thread ?? "Forum post")</strong>
+                    <span>Replying to @block.QuotedAuthor: @block.Text</span>
+                </p>
+            }
+            <button type="button" class="icon-button" aria-label="Remove quote" @onclick="() => QuoteRemoved.InvokeAsync()"><Icon Name="close" /></button>
+        </div>
+    }
     <div class="composer">
         <label for="message" class="sr-only">Your message</label>
-        <textarea id="message" rows="1" maxlength="2000" @bind="text" @bind:event="oninput" placeholder="Message…"></textarea>
+        <textarea id="message" rows="1" maxlength="@(MessageLength - (Quote?.Length + 2 ?? 0))" @bind="text" @bind:event="oninput" placeholder="Message…"></textarea>
         <button type="submit" class="icon-button" aria-label="Send message" disabled="@(string.IsNullOrWhiteSpace(text) || Sending)"><Icon Name="send" /></button>
     </div>
     <label class="enter-send"><input type="checkbox" data-enter-send checked />Enter to send <span class="muted">· Shift+Enter for a new line</span></label>
 </form>
 @code {
+    private const int MessageLength = 2000;
     [Parameter] public bool Sending { get; set; }
+    /// <summary>A forum quote that is sent at the top of the next message.</summary>
+    [Parameter] public string? Quote { get; set; }
+    [Parameter] public EventCallback QuoteRemoved { get; set; }
     [Parameter] public EventCallback<string> Submitted { get; set; }
     string text = "";
     ElementReference form;
@@ -24,7 +41,8 @@
     async Task Send()
     {
         if (Sending || string.IsNullOrWhiteSpace(text)) return;
-        var draft = text; text = "";
+        var draft = Quote is null ? text : $"{Quote}\n\n{text}"; text = "";
+        if (Quote is not null) await QuoteRemoved.InvokeAsync();
         await Submitted.InvokeAsync(draft);
     }
     public async ValueTask DisposeAsync()

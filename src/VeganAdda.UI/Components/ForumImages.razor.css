@@ -1,0 +1,5 @@
+.forum-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; max-width: 34rem; list-style: none; padding: 0; margin: .65rem 0 0; }
+.forum-images a { display: block; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--soft); }
+.forum-images img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.forum-images.single { grid-template-columns: minmax(0, 1fr); }
+.forum-images.single img { aspect-ratio: auto; max-height: 28rem; object-fit: contain; }
