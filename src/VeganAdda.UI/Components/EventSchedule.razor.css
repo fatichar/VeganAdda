@@ -18,8 +18,10 @@
 .schedule-head { font-weight: 700; }
 li.schedule-row { border-top: 1px solid var(--line); }
 .schedule-date > span, .schedule-title > small, .schedule-place > small { display: block; }
-.schedule-title a { font-weight: 700; }
+.schedule-title > a:first-child { font-weight: 700; }
 .schedule-title a:hover { text-decoration: underline; }
+.schedule-duplicate { display: flex; width: fit-content; align-items: center; gap: 4px; margin-top: 2px; color: var(--green); }
+.schedule-duplicate ::deep .material-symbols-outlined { font-size: 1rem; }
 .schedule-attend { justify-self: stretch; }
 .schedule-attend[aria-pressed="true"] { background: var(--green-100); color: var(--green); }
 

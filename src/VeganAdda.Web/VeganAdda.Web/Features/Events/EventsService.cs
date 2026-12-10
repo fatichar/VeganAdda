@@ -26,6 +26,22 @@ public sealed class EventsService(FeatureContext context, EventProjection projec
             Contacts = contacts.Where(c => !c.IsCreator).Select(c => c.Person).ToArray()
         };
     }
+    // Any member can start a new event from a published one. The result is unsaved input that
+    // carries no identity, publication state or reference to the original poster.
+    public async Task<EventInput> GetEventCopy(Guid id)
+    {
+        var me = await User();
+        var source = await db.Events.SingleOrDefaultAsync(e => e.Id == id && (e.Published || e.SubmittedBy == me.Id)) ?? throw Missing();
+        var contacts = await ReadEventContacts([id]);
+        return new EventInput
+        {
+            Title = source.Title, Cover = source.Cover, Description = source.Description, Registration = source.Registration,
+            Start = source.Start, End = source.End, TimeZone = source.TimeZone,
+            Country = source.Country, State = source.State, City = source.City, Venue = source.Venue,
+            Contacts = contacts.Where(c => !c.IsCreator && c.Person.Id != me.Id).Select(c => c.Person).ToArray()
+        };
+    }
+
     public async Task<Page<EventCard>> ListEvents(string city, int page, bool includePast = false, string country = "", string state = "")
     {
         await ActiveViewer();

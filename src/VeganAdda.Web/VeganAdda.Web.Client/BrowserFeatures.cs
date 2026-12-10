@@ -27,6 +27,7 @@ public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISave
         => transport.Get<List<EventContact>>(ReadRoutes.EventContacts(search));
     public Task<Page<ProfileEvent>> GetProfileEvents(Guid personId, int page)
         => transport.Get<Page<ProfileEvent>>(ReadRoutes.ProfileEvents(personId, page));
+    public Task<EventInput> GetEventCopy(Guid id) => transport.Get<EventInput>(ReadRoutes.EventCopy(id));
     public Task<EventBatchResult> PublishBatch(EventBatchInput input)
         => transport.Send<EventBatchResult>("event-submissions/batch", input);
     public Task<Ok> RequestProfileChanges(ProfileFeedbackInput input) => transport.Send<Ok>("admin/profile-feedback", input);

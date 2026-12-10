@@ -61,6 +61,7 @@ html{scrollbar-width:none}html::-webkit-scrollbar{display:none}:root{font-size:1
 .event-card-body{gap:8px}
 .event-card-body h3,.event-card-body p{margin:0}
 .event-card-body>.actions{padding-top:12px}
+.event-card-body>.actions>a.icon-button{margin-left:auto}
 .suggest-event{display:inline-flex;align-items:center;gap:8px;margin-top:24px;font-size:.85rem}
 .auth-layout{display:block;max-width:440px;margin:24px auto;padding:24px 0}
 .auth-card{padding:28px;background:transparent;border-radius:0}

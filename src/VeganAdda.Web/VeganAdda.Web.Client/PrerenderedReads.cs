@@ -88,6 +88,7 @@ public static class ReadRoutes
         => $"events/schedule?country={Uri.EscapeDataString(country)}&state={Uri.EscapeDataString(state)}&city={Uri.EscapeDataString(city)}&page={page}";
     public static string EventContacts(string search) => "events/contacts?search=" + Uri.EscapeDataString(search);
     public static string ProfileEvents(Guid personId, int page) => $"people/{personId}/events?page={page}";
+    public static string EventCopy(Guid id) => $"events/{id}/copy";
     public static string Referrers(string search) => "verification/referrers?search=" + Uri.EscapeDataString(search);
     public static string ReferralCards(Guid personId) => $"verification/referrals/{personId}";
     public static string Inbox(int chatPage, int requestPage, string? key)

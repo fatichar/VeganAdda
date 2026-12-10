@@ -56,4 +56,5 @@ public interface IEventsApi
     Task<List<EventContact>> SearchEventContacts(string search);
     Task<Page<ProfileEvent>> GetProfileEvents(Guid personId, int page);
     Task<EventBatchResult> PublishBatch(EventBatchInput input);
+    Task<EventInput> GetEventCopy(Guid id);
 }

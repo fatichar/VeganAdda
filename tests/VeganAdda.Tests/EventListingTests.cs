@@ -210,6 +210,50 @@ public class EventListingTests(DatabaseFixture f)
     }
 
     [Fact]
+    public async Task Any_member_can_copy_a_published_event_and_becomes_its_default_contact()
+    {
+        var poster = await f.Member();
+        var contact = await f.Member();
+        var copier = await f.Member();
+        var input = new EventInput
+        {
+            Title = "Potluck", Description = "Bring a dish.", Country = "India", State = "Maharashtra", City = "Pune",
+            Venue = "Community hall", LocalStart = DateTime.UtcNow.AddDays(4), Registration = "https://example.org/potluck",
+            Contacts = [new(contact, ""), new(copier, "")]
+        };
+        var originalId = Assert.IsType<Guid>(await f.Call(poster, "event-submissions", input, "POST"));
+        Task<EventInput> Copy(Guid? viewer) => f.Feature<EventsService, EventInput>(viewer, s => s.GetEventCopy(originalId));
+
+        var copy = await Copy(copier);
+        Assert.Equal(Guid.Empty, copy.Id);
+        Assert.False(copy.Published);
+        Assert.Null(copy.Creator);
+        Assert.Equal(contact, Assert.Single(copy.Contacts!).Id);
+        Assert.Equal(new[] { input.Title, input.Description, input.Venue, input.City, input.Registration },
+            new[] { copy.Title, copy.Description, copy.Venue, copy.City, copy.Registration });
+        Assert.NotNull(copy.Start);
+        Assert.Equal(401, (await Assert.ThrowsAsync<ApiException>(() => Copy(null))).Status);
+
+        copy.LocalStart = input.LocalStart!.Value.AddDays(7);
+        var copyId = Assert.IsType<Guid>(await f.Call(copier, "event-submissions", copy, "POST"));
+        Assert.NotEqual(originalId, copyId);
+        var posted = Assert.IsType<EventCard>(await f.Call(copier, $"events/{copyId}"));
+        Assert.Equal(copier, posted.Creator?.Id);
+        Assert.Equal(contact, Assert.Single(posted.Contacts).Id);
+        Assert.True(posted.CanEdit);
+        var original = Assert.IsType<EventCard>(await f.Call(poster, $"events/{originalId}"));
+        Assert.Equal(poster, original.Creator?.Id);
+        Assert.Equal(2, original.Contacts.Length);
+
+        await using (var db = f.Db())
+        {
+            (await db.Events.FindAsync(originalId))!.Published = false;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => Copy(copier))).Status);
+    }
+
+    [Fact]
     public async Task Profile_events_show_only_upcoming_published_rsvps_with_member_visibility()
     {
         var person = await f.Member();

@@ -40,6 +40,8 @@ public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads
         => Read(ReadRoutes.EventContacts(search), () => Call<EventsService, List<EventContact>>(service => service.SearchEventContacts(search)));
     public Task<Page<ProfileEvent>> GetProfileEvents(Guid personId, int page)
         => Read(ReadRoutes.ProfileEvents(personId, page), () => Call<EventsService, Page<ProfileEvent>>(service => service.GetProfileEvents(personId, page)));
+    public Task<EventInput> GetEventCopy(Guid id)
+        => Read(ReadRoutes.EventCopy(id), () => Call<EventsService, EventInput>(service => service.GetEventCopy(id)));
     public Task<EventBatchResult> PublishBatch(EventBatchInput input)
         => Call<EventsService, EventBatchResult>(service => service.PublishBatch(input));
     public Task<StatsReport> GetStats(int days) => Read(ReadRoutes.Stats(days), () => Call<StatsService, StatsReport>(service => service.GetStats(days)));

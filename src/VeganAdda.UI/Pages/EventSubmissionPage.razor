@@ -4,6 +4,7 @@
 @page "/events/suggest/{Id:guid}"
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
+@inject IEventsApi EventsApi
 @inherits Screen
 <PageTitle>Post an event · VeganAdda</PageTitle>
 <div class="narrow"><a class="back-link" href="/events"><Icon Name="arrow_back" />Events</a><h1>Post an event</h1><Feedback Error="@Error" Success="@Success" />
@@ -18,7 +19,8 @@ else if (profile != null) {
     @if (edit != null) {
         <form @key="edit" class="form-card event-submission" @onsubmit="Save" @onsubmit:preventDefault><fieldset class="interactive-form" disabled="@(!RendererInfo.IsInteractive)">
             <h2>@(edit.Id == Guid.Empty ? "Event details" : "Edit event")</h2>
-            <label for="event-title">Event name <RequiredMark /></label><input id="event-title" required maxlength="150" @bind="edit.Title" @bind:event="oninput" />
+            @if (copiedFrom != null) { <p class="small" role="status">Copied from “@copiedFrom”. Change the date and any other details. Nothing is saved until you publish.</p> }
+            <label for="event-title">Event name <RequiredMark /></label><input id="event-title" @ref="titleInput" required maxlength="150" @bind="edit.Title" @bind:event="oninput" />
             <label for="event-description">Description <span class="muted">(optional)</span></label><textarea id="event-description" rows="5" maxlength="4000" @bind="edit.Description" @bind:event="oninput"></textarea>
             <label for="event-cover">Cover image <span class="muted">(optional)</span></label><InputFile id="event-cover" OnChange="Upload" accept="image/jpeg,image/png,image/webp" />
             @if (edit.Cover != "") { <img class="admin-cover" src="@edit.Cover" alt="Event cover preview" /> }
@@ -43,7 +45,13 @@ else if (profile != null) {
                 <small>@item.City · @item.SubmissionStatus</small>
                 @if (item.ReviewNote != null) { <small class="error-text">@item.ReviewNote</small> }
             </div>
-            @if (CanEdit(item)) { <button class="secondary small-button" disabled="@Busy" @onclick="() => Edit(item)">Edit</button> }
+            @if (CanEdit(item))
+            {
+                <div class="actions">
+                    <button class="secondary small-button" disabled="@Busy" @onclick="() => Edit(item)">Edit</button>
+                    <button class="secondary small-button" disabled="@Busy" aria-label="@($"Duplicate {item.Title}")" @onclick="() => DuplicateFromList(item.Id)">Duplicate</button>
+                </div>
+            }
         </article>
     }
     <Pagination PageNumber="@submissionPage" Total="@submissions.Count" Busy="@Busy" PageChanged="SetSubmissionPage" />
@@ -51,6 +59,9 @@ else if (profile != null) {
 </div>
 @code {
     [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] public Guid? Copy { get; set; }
+    string? copiedFrom;
+    ElementReference titleInput; bool focusTitle;
     ProfileInput eventPlace = new(); bool locationBusy; ProfileInput? profile; List<EventInput> submissions = []; EventInput? edit; DateTime? start, end; int submissionPage = 1;
     protected override async Task OnInitializedAsync() { await base.OnInitializedAsync(); if (Session?.Id != null && Session.BasicProfileComplete) await Run(Refresh); }
     protected override async Task Refresh()
@@ -59,19 +70,36 @@ else if (profile != null) {
         submissions = await Api.Get<List<EventInput>>("event-submissions");
         submissionPage = Math.Min(submissionPage, Math.Max(1, (submissions.Count + 11) / 12));
     }
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
-        if (edit != null && Id == lastRouteId) return;
+        if (edit != null && Id == lastRouteId && Copy == lastCopyId) return;
         lastRouteId = Id;
+        lastCopyId = Copy;
         var item = submissions.FirstOrDefault(x => x.Id == Id && CanEdit(x));
         if (item != null) Edit(item);
         else NewEvent();
+        if (Id == null && Copy is { } source && Session?.Id != null && Session.BasicProfileComplete) await Run(() => Duplicate(source));
     }
-    Guid? lastRouteId;
+    Guid? lastRouteId, lastCopyId;
+    // The list sits below the form, so bring the new copy into view.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+        if (!focusTitle) return;
+        focusTitle = false;
+        await titleInput.FocusAsync();
+    }
+    Task DuplicateFromList(Guid id) => Run(async () => { await Duplicate(id); focusTitle = true; });
     static bool CanEdit(EventInput item) => item.Published || item.SubmissionStatus is "Pending review" or "Draft";
     Task SetSubmissionPage(int value) { submissionPage = value; return Task.CompletedTask; }
-    void NewEvent() { edit = new(); eventPlace = new() { Country = profile?.Country ?? "India", State = profile?.State ?? "", City = profile?.City ?? "" }; start = end = null; }
-    void Edit(EventInput item) { edit = JsonSerializer.Deserialize<EventInput>(JsonSerializer.Serialize(item, Wire.Json), Wire.Json); eventPlace = new() { Country = item.Country, State = item.State, City = item.City }; var zone = TimeZoneInfo.FindSystemTimeZoneById(item.TimeZone); start = item.Start.HasValue ? TimeZoneInfo.ConvertTime(item.Start.Value, zone).DateTime : null; end = item.End.HasValue ? TimeZoneInfo.ConvertTime(item.End.Value, zone).DateTime : null; }
+    void NewEvent() { copiedFrom = null; edit = new(); eventPlace = new() { Country = profile?.Country ?? "India", State = profile?.State ?? "", City = profile?.City ?? "" }; start = end = null; }
+    async Task Duplicate(Guid id)
+    {
+        var copy = await EventsApi.GetEventCopy(id);
+        Edit(copy);
+        copiedFrom = copy.Title;
+    }
+    void Edit(EventInput item) { copiedFrom = null; edit = JsonSerializer.Deserialize<EventInput>(JsonSerializer.Serialize(item, Wire.Json), Wire.Json); eventPlace = new() { Country = item.Country, State = item.State, City = item.City }; var zone = TimeZoneInfo.FindSystemTimeZoneById(item.TimeZone); start = item.Start.HasValue ? TimeZoneInfo.ConvertTime(item.Start.Value, zone).DateTime : null; end = item.End.HasValue ? TimeZoneInfo.ConvertTime(item.End.Value, zone).DateTime : null; }
     Task Save() => Act(async () =>
     {
         if (edit == null || locationBusy) return;

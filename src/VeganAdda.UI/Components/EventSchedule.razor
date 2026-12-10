@@ -14,6 +14,7 @@
                 <div class="schedule-title">
                     <a href="/events/@ev.Id">@ev.Title</a>
                     @if (ev.Demo) { <small class="muted">Sample event</small> }
+                    <a class="schedule-duplicate small" href="/events/post?copy=@ev.Id" aria-label="@($"Duplicate {ev.Title}")"><Icon Name="content_copy" />Duplicate</a>
                 </div>
                 <div class="schedule-place">
                     @ev.Venue
