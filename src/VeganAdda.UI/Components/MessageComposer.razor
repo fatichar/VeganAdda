@@ -15,7 +15,14 @@
             <button type="button" class="icon-button" aria-label="Remove quote" @onclick="() => QuoteRemoved.InvokeAsync()"><Icon Name="close" /></button>
         </div>
     }
+    <div class="composer-emojis" role="group" aria-label="Emoji" hidden>
+        @foreach (var emoji in ForumEmoji.All)
+        {
+            <button type="button" data-emoji="@emoji"><img src="@ForumEmoji.StillImage(emoji)" alt="@emoji" loading="lazy" /></button>
+        }
+    </div>
     <div class="composer">
+        <button type="button" class="composer-emoji-toggle" data-emoji-toggle aria-label="Add emoji" title="Add emoji" aria-expanded="false"><img src="@ForumEmoji.StillImage("🙂")" alt="" /></button>
         <label for="message" class="sr-only">Your message</label>
         <textarea id="message" rows="1" maxlength="@(MessageLength - (Quote?.Length + 2 ?? 0))" @bind="text" @bind:event="oninput" placeholder="Message…"></textarea>
         <button type="submit" class="icon-button" aria-label="Send message" disabled="@(string.IsNullOrWhiteSpace(text) || Sending)"><Icon Name="send" /></button>
