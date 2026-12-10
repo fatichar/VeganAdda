@@ -12,7 +12,8 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
     private const int PageSize = 15;
     internal static string LockKey(Guid id) => "forum:" + id;
 
-    public async Task<Page<ForumTopic>> ListTopics(string tag, int page, CancellationToken ct = default)
+    public async Task<Page<ForumTopic>> ListTopics(string tag, int page, string category = "", string sort = ForumSorts.Latest,
+        CancellationToken ct = default)
     {
         var me = await User();
         var authors = visibility.Query();
@@ -22,12 +23,29 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
             tag = NormalizeTag(tag);
             threads = threads.Where(t => t.Tags.Contains(tag));
         }
+        if (!string.IsNullOrEmpty(category))
+        {
+            if (!ForumCategories.Exists(category)) throw new ApiException(400, "Choose a category from the list.");
+            threads = threads.Where(t => t.Category == category);
+        }
+        if (sort == ForumSorts.Unanswered)
+            threads = threads.Where(t => !t.Closed && !db.ForumPosts.Any(p => p.ThreadId == t.Id && authors.Any(a => a.Id == p.AuthorId)));
 
         var total = await threads.CountAsync(ct);
         page = PageWithin(page, total);
-        var items = await Topics(threads.OrderByDescending(t => t.Created).ThenByDescending(t => t.Id)
-            .Skip((page - 1) * PageSize).Take(PageSize), authors, me.Id).ToListAsync(ct);
-        return new(items, total, page, PageSize);
+        // Only replies the viewer can see count, so a hidden member's reply never moves a discussion up.
+        var ordered = sort switch
+        {
+            ForumSorts.Top => threads
+                .OrderByDescending(t => db.ForumVotes.Where(v => v.TargetId == t.Id && authors.Any(voter => voter.Id == v.UserId)).Sum(v => v.Value))
+                .ThenByDescending(t => t.Created),
+            ForumSorts.Unanswered => threads.OrderByDescending(t => t.Created),
+            _ => threads.OrderByDescending(t => db.ForumPosts.Where(p => p.ThreadId == t.Id && authors.Any(a => a.Id == p.AuthorId))
+                .Max(p => (DateTimeOffset?)p.Created) ?? t.Created)
+        };
+        var ids = await ordered.ThenByDescending(t => t.Id).Skip((page - 1) * PageSize).Take(PageSize).Select(t => t.Id).ToListAsync(ct);
+        var items = await Topics(db.ForumThreads.Where(t => ids.Contains(t.Id)), authors, me.Id).ToListAsync(ct);
+        return new(items.OrderBy(item => ids.IndexOf(item.Id)).ToList(), total, page, PageSize);
     }
 
     /// <summary>The most used tags that start with, or have a word starting with, what the member has typed.</summary>
@@ -99,7 +117,7 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
                 db.ForumVotes.Where(v => v.TargetId == p.Post.Id && authors.Any(voter => voter.Id == v.UserId)).Sum(v => v.Value),
                 db.ForumVotes.Where(v => v.TargetId == p.Post.Id && v.UserId == me.Id).Select(v => v.Value).FirstOrDefault())).ToListAsync(ct);
         var topic = thread.t;
-        return new(new(topic.Id, topic.Title, topic.Tags, thread.Author, topic.Created, topic.VerifiedOnly, topic.Closed, total, thread.Score, thread.MyVote),
+        return new(new(topic.Id, topic.Title, topic.Tags, thread.Author, topic.Created, topic.VerifiedOnly, topic.Closed, total, thread.Score, thread.MyVote, topic.Category),
             topic.Body, new(items, total, page, PageSize), !topic.Closed && (!topic.VerifiedOnly || await Verified(me.Id, ct)), topic.Images,
             resume?.Id, resumeIsNew);
     }
@@ -112,6 +130,8 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         var tags = Text(input.Tags, 250).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(NormalizeTag).Distinct().ToArray();
         if (tags.Length > 5) throw new ApiException(400, "Enter up to five tags.");
+        if (input.Category is not null && !ForumCategories.Exists(input.Category))
+            throw new ApiException(400, "Choose a category from the list.");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var me = await LockWriter(ct);
@@ -130,6 +150,7 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         thread.Title = title;
         thread.Body = body;
         thread.Tags = tags;
+        thread.Category = input.Category ?? thread.Category;
         thread.VerifiedOnly = input.VerifiedOnly;
         thread.Closed = !create && input.Closed;
         await db.SaveChangesAsync(ct);
@@ -257,20 +278,21 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var me = await LockWriter(ct);
         await PairLock(LockKey(id));
-        await VisibleThread(id, ct);
-        var reply = await VisibleReply(id, input.ReplyId, ct);
+        var thread = await VisibleThread(id, ct);
+        // Opening a discussion counts as reading its first post, so that later replies show as new.
+        var readThrough = input.ReplyId == id ? thread.Created : (await VisibleReply(id, input.ReplyId, ct)).Created;
         var read = await db.ForumReads.SingleOrDefaultAsync(r => r.UserId == me.Id && r.ThreadId == id, ct);
         if (read is null)
         {
             read = new() { UserId = me.Id, ThreadId = id };
             db.ForumReads.Add(read);
         }
-        else if (reply.Created <= read.PostCreated)
+        else if (readThrough <= read.PostCreated)
         {
             return new();
         }
-        read.PostId = reply.Id;
-        read.PostCreated = reply.Created;
+        read.PostId = input.ReplyId;
+        read.PostCreated = readThrough;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return new();
@@ -301,11 +323,17 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
     private IQueryable<ForumTopic> Topics(IQueryable<ForumThread> threads, IQueryable<Profile> authors, Guid viewer) =>
         from t in threads
         join a in authors on t.AuthorId equals a.Id
-        orderby t.Created descending, t.Id descending
         select new ForumTopic(t.Id, t.Title, t.Tags, new(a.Id, a.Name, a.VeganVerified, a.Photo, PeopleProjection.GetPhotoFocus(a)), t.Created, t.VerifiedOnly, t.Closed,
             db.ForumPosts.Count(p => p.ThreadId == t.Id && authors.Any(author => author.Id == p.AuthorId)),
             db.ForumVotes.Where(v => v.TargetId == t.Id && authors.Any(voter => voter.Id == v.UserId)).Sum(v => v.Value),
-            db.ForumVotes.Where(v => v.TargetId == t.Id && v.UserId == viewer).Select(v => v.Value).FirstOrDefault());
+            db.ForumVotes.Where(v => v.TargetId == t.Id && v.UserId == viewer).Select(v => v.Value).FirstOrDefault(),
+            t.Category,
+            db.ForumPosts.Where(p => p.ThreadId == t.Id && authors.Any(author => author.Id == p.AuthorId))
+                .Max(p => (DateTimeOffset?)p.Created) ?? t.Created,
+            // New to this viewer: someone else has replied since they last read a discussion they had opened.
+            db.ForumReads.Any(r => r.UserId == viewer && r.ThreadId == t.Id
+                && db.ForumPosts.Any(p => p.ThreadId == t.Id && p.AuthorId != viewer && p.Created > r.PostCreated
+                    && authors.Any(author => author.Id == p.AuthorId))));
 
     private async Task<ForumThread> VisibleThread(Guid id, CancellationToken ct) =>
         await db.ForumThreads.SingleOrDefaultAsync(t => t.Id == id && visibility.Query().Any(a => a.Id == t.AuthorId), ct)

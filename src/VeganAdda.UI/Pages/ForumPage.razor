@@ -8,15 +8,11 @@
         <h1>Forum</h1>
         @if (Session?.Id is not null)
         {
-            <a class="button small-button" href="/forum/new"><Icon Name="add" />Start a discussion</a>
+            <a class="button small-button" href="@(ForumCategories.Exists(Category) ? $"/forum/new?category={Category}" : "/forum/new")"><Icon Name="add" />Start a discussion</a>
         }
     </header>
     <Feedback Error="@Error" Success="@Success" />
-    @if (!Loaded || (Busy && topics is null))
-    {
-        <p class="loading" role="status">Loading discussions…</p>
-    }
-    else if (Session?.Id is null && Error == "")
+    @if (Session?.Id is null && Loaded && Error == "")
     {
         <Empty Title="Join the discussion" Text="Sign in to read Forum and take part.">
             <a class="button" href="@($"/signin?returnUrl={E(Current)}")">Sign in</a>
@@ -24,37 +20,75 @@
     }
     else if (Session?.Id is not null)
     {
-        <form class="forum-filter" @onsubmit="ApplyFilter" @onsubmit:preventDefault>
-            <label class="sr-only" for="forum-tag">Find discussions by tag</label>
-            <div>
+        <nav class="forum-categories" aria-label="Categories">
+            <a href="@Link("", Sort)" aria-current="@(Category is null ? "page" : null)">All</a>
+            @foreach (var category in ForumCategories.All)
+            {
+                <a href="@Link(category.Id, Sort)" aria-current="@(Category == category.Id ? "page" : null)">@category.Name</a>
+            }
+        </nav>
+        @if (ForumCategories.Find(Category) is { } chosen)
+        {
+            <p class="forum-category-about muted">@chosen.Description</p>
+        }
+        <div class="forum-controls">
+            <nav class="forum-sorts" aria-label="Sort discussions">
+                @foreach (var (id, name) in Sorts)
+                {
+                    <a href="@Link(Category, id)" aria-current="@(CurrentSort == id ? "page" : null)">@name</a>
+                }
+            </nav>
+            <form class="forum-filter" @onsubmit="ApplyFilter" @onsubmit:preventDefault>
+                <label class="sr-only" for="forum-tag">Find discussions by tag</label>
                 <input id="forum-tag" @bind="filter" maxlength="32" placeholder="Filter by tag" />
                 <button type="submit" class="secondary small-button" disabled="@Busy">Find</button>
-            </div>
-        </form>
+            </form>
+        </div>
         @if (!string.IsNullOrWhiteSpace(Tag))
         {
             <div class="forum-filter-summary">
                 <span>Showing discussions tagged <strong>@Tag</strong></span>
-                <a class="text-button" href="/forum">Clear filter</a>
+                <a class="text-button" href="@Link(Category, Sort, "")">Clear filter</a>
             </div>
         }
-        @if (topics is { Total: 0 })
+        @if (topics is null)
         {
-            <Empty Title="No discussions found" Text="@(string.IsNullOrWhiteSpace(Tag) ? "Start a discussion to get the Forum going." : "Try a different tag or browse all discussions.")" />
+            @if (Error == "")
+            {
+                <p class="loading" role="status">Loading discussions…</p>
+            }
         }
-        else if (topics is not null)
+        else if (topics is { Total: 0 })
+        {
+            <Empty Title="@(CurrentSort == ForumSorts.Unanswered ? "Everything has a reply" : "No discussions found")" Text="@EmptyText" />
+        }
+        else
         {
             <ul class="forum-topics" aria-label="Discussions">
                 @foreach (var topic in topics.Items)
                 {
-                    <li class="forum-topic" @key="topic.Id">
+                    <li class="forum-topic @(topic.Unread ? "unread" : "")" @key="topic.Id">
                         <Avatar Name="@topic.Author.Name" Photo="@topic.Author.Photo" Focus="topic.Author.PhotoFocus" VeganVerified="topic.Author.VeganVerified" Size="member-thumbnail" />
                         <div class="forum-topic-main">
-                            <h2><a href="/forum/@topic.Id">@topic.Title</a></h2>
+                            <h2>
+                                @if (topic.Unread)
+                                {
+                                    <span class="forum-unread" title="New replies"><span class="sr-only">New replies: </span></span>
+                                }
+                                <a href="/forum/@topic.Id">@topic.Title</a>
+                            </h2>
                             <p class="forum-topic-meta">
+                                <a class="forum-topic-category" href="@Link(topic.Category, Sort, "")">@ForumCategories.Name(topic.Category)</a>
                                 <a href="/people/@topic.Author.Id">@topic.Author.Name</a>
                                 <span aria-hidden="true">·</span>
-                                <time datetime="@topic.Created.ToString("O")">@Date(topic.Created)</time>
+                                @if (topic.ReplyCount > 0 && topic.LastActivity is { } active)
+                                {
+                                    <span>Last reply <time datetime="@active.ToString("O")">@Date(active)</time></span>
+                                }
+                                else
+                                {
+                                    <time datetime="@topic.Created.ToString("O")">@Date(topic.Created)</time>
+                                }
                                 @if (topic.Closed || topic.VerifiedOnly)
                                 {
                                     <span class="forum-topic-badge">
@@ -65,11 +99,11 @@
                             <ForumTags Tags="topic.Tags" />
                         </div>
                         <div class="forum-topic-stats">
-                        <span class="forum-topic-score" title="Score" aria-label="@($"Score {topic.Score}")"><Icon Name="arrow_upward" />@topic.Score</span>
-                        <a class="forum-topic-replies" href="@($"/forum/{topic.Id}#forum-replies")" aria-label="@($"{topic.ReplyCount} {(topic.ReplyCount == 1 ? "reply" : "replies")} to {topic.Title}")">
-                            <Icon Name="chat_bubble" />
-                            <strong>@topic.ReplyCount</strong>
-                        </a>
+                            <span class="forum-topic-score" title="Score" aria-label="@($"Score {topic.Score}")"><Icon Name="arrow_upward" />@topic.Score</span>
+                            <a class="forum-topic-replies" href="@($"/forum/{topic.Id}#forum-replies")" aria-label="@($"{topic.ReplyCount} {(topic.ReplyCount == 1 ? "reply" : "replies")} to {topic.Title}")">
+                                <Icon Name="chat_bubble" />
+                                <strong>@topic.ReplyCount</strong>
+                            </a>
                         </div>
                     </li>
                 }
@@ -77,12 +111,29 @@
             <Pagination PageNumber="topics.PageNumber" PageSize="topics.PageSize" Total="topics.Total" Busy="Busy" PageChanged="Load" />
         }
     }
+    else if (!Loaded)
+    {
+        <p class="loading" role="status">Loading discussions…</p>
+    }
 </div>
 
 @code {
+    private static readonly (string Id, string Name)[] Sorts =
+        [(ForumSorts.Latest, "Latest"), (ForumSorts.Top, "Top"), (ForumSorts.Unanswered, "Unanswered")];
+
     [SupplyParameterFromQuery] public string? Tag { get; set; }
+    [SupplyParameterFromQuery] public string? Category { get; set; }
+    [SupplyParameterFromQuery] public string? Sort { get; set; }
     private Page<ForumTopic>? topics;
     private string filter = "";
+
+    private string CurrentSort => Sort is ForumSorts.Top or ForumSorts.Unanswered ? Sort : ForumSorts.Latest;
+
+    private string EmptyText =>
+        !string.IsNullOrWhiteSpace(Tag) ? "Try a different tag or browse all discussions."
+        : CurrentSort == ForumSorts.Unanswered ? "There are no discussions waiting for a first reply."
+        : Category is not null ? "Start the first discussion in this category."
+        : "Start a discussion to get the Forum going.";
 
     protected override async Task OnParametersSetAsync()
     {
@@ -91,11 +142,18 @@
         if (Session?.BasicProfileComplete == true) await Load(1);
     }
 
-    private Task Load(int page) => Run(async () => topics = await Forum.ListTopics(Tag ?? "", page));
+    private Task Load(int page) => Run(async () => topics = await Forum.ListTopics(Tag ?? "", page, Category ?? "", CurrentSort));
 
-    private void ApplyFilter()
+    // The list's address, keeping whatever is not being changed. An empty value removes that filter.
+    private string Link(string? category, string? sort, string? tag = null)
     {
-        var tag = filter.Trim();
-        Nav.NavigateTo(tag.Length == 0 ? "/forum" : $"/forum?tag={E(tag)}");
+        tag ??= Tag;
+        var query = new List<string>();
+        if (!string.IsNullOrEmpty(category)) query.Add($"category={E(category)}");
+        if (!string.IsNullOrEmpty(sort) && sort != ForumSorts.Latest) query.Add($"sort={E(sort)}");
+        if (!string.IsNullOrWhiteSpace(tag)) query.Add($"tag={E(tag)}");
+        return query.Count == 0 ? "/forum" : "/forum?" + string.Join('&', query);
     }
+
+    private void ApplyFilter() => Nav.NavigateTo(Link(Category, Sort, filter.Trim()));
 }

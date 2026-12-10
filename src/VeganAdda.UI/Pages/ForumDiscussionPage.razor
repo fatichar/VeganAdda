@@ -41,6 +41,7 @@
                 }
             </header>
             <h1>@topic.Title</h1>
+            <a class="forum-category" href="/forum?category=@topic.Category">@ForumCategories.Name(topic.Category)</a>
             @if (item.Body.Length > 0)
             {
                 <ForumBody Id="@BodyId(topic.Id)" Text="@item.Body" QuoteOpened="OpenQuote" />
@@ -113,6 +114,10 @@
             {
                 <form class="forum-post forum-composer" @onsubmit="Reply" @onsubmit:preventDefault>
                     <span id="forum-reply-label" class="forum-composer-label">Your reply</span>
+                    @if (item.Topic.Category == ForumCategories.Pets)
+                    {
+                        <p class="forum-rule" role="note"><Icon Name="info" />@ForumCategories.DonationRule</p>
+                    }
                     <ForumTextBox @ref="composer" Id="forum-reply" LabelId="forum-reply-label" Placeholder="Share your thoughts…" @bind-Value="replyBody" />
                     <p class="forum-composer-help">To quote part of a post, select the words and press Quote.</p>
                     @if (Excess > 0)
@@ -195,6 +200,7 @@
     [SupplyParameterFromQuery] public Guid? Post { get; set; }
     private ForumAuthor? connectWith;
     private string? scrollTo;
+    private Guid opened;
     private IReadOnlyList<ForumReply>? watched;
     private DotNetObjectReference<ForumDiscussionPage>? reader;
     private ForumDiscussion? discussion;
@@ -317,6 +323,11 @@
             watched = shown.Replies.Items;
             reader ??= DotNetObjectReference.Create(this);
             await JS.InvokeVoidAsync("forumReading.watch", reader, shown.Topic.Id);
+        }
+        if (discussion is { Topic.Id: var current } && opened != current)
+        {
+            opened = current;
+            await Seen(current, current);
         }
     }
 

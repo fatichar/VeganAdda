@@ -94,7 +94,8 @@ public static class ReadRoutes
         => $"inbox?chatPage={chatPage}&requestPage={requestPage}&key={Uri.EscapeDataString(key ?? "")}";
     public static string Saved(int peoplePage, int eventsPage) => $"saved?peoplePage={peoplePage}&eventsPage={eventsPage}";
     public static string Stats(int days) => $"admin/stats?days={days}";
-    public static string ForumTopics(string tag, int page) => $"forum?tag={Uri.EscapeDataString(tag)}&page={page}";
+    public static string ForumTopics(string tag, int page, string category, string sort)
+        => $"forum?tag={Uri.EscapeDataString(tag)}&page={page}&category={Uri.EscapeDataString(category)}&sort={Uri.EscapeDataString(sort)}";
     public static string ForumDiscussion(Guid id, int page, Guid? post) => $"forum/{id}?page={page}" + (post is null ? "" : $"&post={post}");
     public static string Person(Guid id) => $"people/{id}";
 

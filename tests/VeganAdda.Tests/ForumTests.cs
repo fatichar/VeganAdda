@@ -75,6 +75,74 @@ public class ForumTests(DatabaseFixture database)
     }
 
     [Fact]
+    public async Task Discussions_are_filtered_by_category_and_sorted_by_activity_score_or_lack_of_replies()
+    {
+        var starter = await database.Member();
+        var reader = await database.Member();
+        var blocked = await database.Member();
+        var tag = "c" + Guid.NewGuid().ToString("N")[..10];
+        Guid older = Guid.NewGuid(), newer = Guid.NewGuid();
+        await Call(starter, f => f.SaveTopic(older, new("Why vegan?", "", tag, false, Category: ForumCategories.Philosophy), true));
+        await Call(starter, f => f.SaveTopic(newer, new("Dinner", "", tag, false, Category: ForumCategories.Food), true));
+        async Task<Guid[]> List(string category = "", string sort = ForumSorts.Latest) =>
+            (await Call(reader, f => f.ListTopics(tag, 1, category, sort))).Items.Select(t => t.Id).ToArray();
+
+        Assert.Equal(new[] { newer, older }, await List());
+        Assert.Equal(new[] { older }, await List(ForumCategories.Philosophy));
+        Assert.Empty(await List(ForumCategories.Events));
+        await Fails(400, () => Call(reader, f => f.ListTopics(tag, 1, "nonsense")));
+        await Fails(400, () => Call(starter, f => f.SaveTopic(Guid.NewGuid(), new("Bad", "", "", false, Category: "nonsense"), true)));
+
+        // An edit that names no category keeps the one there is.
+        await Call(starter, f => f.SaveTopic(older, new("Why be vegan?", "", tag, false), false));
+        Assert.Equal(ForumCategories.Philosophy, (await Call(reader, f => f.GetDiscussion(older, 1))).Topic.Category);
+
+        await Call(reader, f => f.Vote(newer, new(null, 1)));
+        await Call(blocked, f => f.AddReply(older, new(Guid.NewGuid(), "Because")));
+        Assert.Equal(new[] { older, newer }, await List());
+        Assert.Equal(new[] { newer, older }, await List(sort: ForumSorts.Top));
+        Assert.Equal(new[] { newer }, await List(sort: ForumSorts.Unanswered));
+
+        // A reply from someone the viewer has blocked neither moves a discussion up nor counts as an answer.
+        await using var db = database.Db();
+        db.Blocks.Add(new() { Owner = reader, Subject = blocked });
+        await db.SaveChangesAsync();
+        Assert.Equal(new[] { newer, older }, await List());
+        Assert.Equal(new[] { newer, older }, await List(sort: ForumSorts.Unanswered));
+    }
+
+    [Fact]
+    public async Task A_discussion_is_unread_when_someone_else_replies_after_the_member_last_read_it()
+    {
+        var starter = await database.Member();
+        var reader = await database.Member();
+        var tag = "u" + Guid.NewGuid().ToString("N")[..10];
+        var id = Guid.NewGuid();
+        await Call(starter, f => f.SaveTopic(id, new("Hello", "", tag, false), true));
+        async Task<bool> Unread() => Assert.Single((await Call(reader, f => f.ListTopics(tag, 1))).Items).Unread;
+
+        await Call(starter, f => f.AddReply(id, new(Guid.NewGuid(), "Before the reader arrived")));
+        // Never opened, so there is nothing the reader is following.
+        Assert.False(await Unread());
+
+        await Call(reader, f => f.MarkRead(id, new(id)));
+        Assert.True(await Unread());
+
+        var latest = Guid.NewGuid();
+        await Call(starter, f => f.AddReply(id, new(latest, "More")));
+        await Call(reader, f => f.MarkRead(id, new(latest)));
+        Assert.False(await Unread());
+        // Opening the discussion again does not forget how far the reader got.
+        await Call(reader, f => f.MarkRead(id, new(id)));
+        Assert.False(await Unread());
+
+        await Call(reader, f => f.AddReply(id, new(Guid.NewGuid(), "My own words")));
+        Assert.False(await Unread());
+        await Call(starter, f => f.AddReply(id, new(Guid.NewGuid(), "An answer")));
+        Assert.True(await Unread());
+    }
+
+    [Fact]
     public async Task Posts_and_replies_can_use_their_full_length_plus_quote_links()
     {
         var member = await database.Member();

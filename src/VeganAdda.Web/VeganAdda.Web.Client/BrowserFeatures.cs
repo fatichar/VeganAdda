@@ -4,7 +4,8 @@ namespace VeganAdda.Web.Client;
 
 public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi, IForumApi
 {
-    public Task<Page<ForumTopic>> ListTopics(string tag, int page) => transport.Get<Page<ForumTopic>>(ReadRoutes.ForumTopics(tag, page));
+    public Task<Page<ForumTopic>> ListTopics(string tag, int page, string category = "", string sort = ForumSorts.Latest)
+        => transport.Get<Page<ForumTopic>>(ReadRoutes.ForumTopics(tag, page, category, sort));
     public Task<string[]> SuggestForumTags(string prefix) => transport.Get<string[]>($"forum/tags?prefix={Uri.EscapeDataString(prefix)}");
     public Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null) => transport.Get<ForumDiscussion>(ReadRoutes.ForumDiscussion(id, page, post));
     public Task<Ok> MarkForumRead(Guid id, ForumReadInput input) => transport.Send<Ok>($"forum/{id}/read", input, "PUT");

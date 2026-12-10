@@ -15,8 +15,8 @@ namespace VeganAdda.Web.Services;
 // need no serialization round-trip through the path-based compatibility adapter.
 public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads prerendered) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi, IForumApi
 {
-    public Task<Page<ForumTopic>> ListTopics(string tag, int page)
-        => Read(ReadRoutes.ForumTopics(tag, page), () => Call<Features.Forum.ForumService, Page<ForumTopic>>(s => s.ListTopics(tag, page)));
+    public Task<Page<ForumTopic>> ListTopics(string tag, int page, string category = "", string sort = ForumSorts.Latest)
+        => Read(ReadRoutes.ForumTopics(tag, page, category, sort), () => Call<Features.Forum.ForumService, Page<ForumTopic>>(s => s.ListTopics(tag, page, category, sort)));
     public Task<string[]> SuggestForumTags(string prefix) => Call<Features.Forum.ForumService, string[]>(s => s.SuggestTags(prefix));
     public Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null)
         => Read(ReadRoutes.ForumDiscussion(id, page, post), () => Call<Features.Forum.ForumService, ForumDiscussion>(s => s.GetDiscussion(id, page, post)));

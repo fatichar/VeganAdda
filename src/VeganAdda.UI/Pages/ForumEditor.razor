@@ -21,6 +21,19 @@
         <form @onsubmit="Save" @onsubmit:preventDefault>
             <label for="topic-title">Title</label>
             <input id="topic-title" required maxlength="120" @bind="title" />
+            <label for="topic-category">Category</label>
+            <select id="topic-category" required @bind="category" aria-describedby="topic-category-help">
+                <option value="" disabled>Choose a category</option>
+                @foreach (var option in ForumCategories.All)
+                {
+                    <option value="@option.Id">@option.Name</option>
+                }
+            </select>
+            <p id="topic-category-help" class="muted">@ForumCategories.Find(category)?.Description</p>
+            @if (category == ForumCategories.Pets)
+            {
+                <p class="forum-rule" role="note"><Icon Name="info" />@ForumCategories.DonationRule</p>
+            }
             <span id="topic-body-label" class="forum-editor-label">Description (optional)</span>
             <ForumTextBox @key="@($"body-{draftId}")" Id="topic-body" LabelId="topic-body-label" @bind-Value="body" />
             @if (Excess > 0)
@@ -49,8 +62,10 @@
 
 @code {
     [Parameter] public Guid? Id { get; set; }
+    /// <summary>Preselected when starting a discussion from a category's list.</summary>
+    [SupplyParameterFromQuery(Name = "category")] public string? StartIn { get; set; }
     private Guid draftId;
-    private string title = "", body = "", tags = "", audience = "members";
+    private string title = "", body = "", tags = "", audience = "members", category = "";
     private string[] images = [];
     private bool closed, canEdit, uploading;
     private int Excess => body.Length - ForumLimits.ReplyLength;
@@ -62,6 +77,7 @@
         draftId = Guid.NewGuid();
         title = body = tags = "";
         audience = "members";
+        category = ForumCategories.Exists(StartIn) ? StartIn! : "";
         images = [];
         closed = canEdit = uploading = false;
         if (Session?.Id is not { } member || !Session.BasicProfileComplete) return;
@@ -75,6 +91,7 @@
             var discussion = await Forum.GetDiscussion(id, 1);
             if (discussion.Topic.Author.Id != member) throw new ApiException(403, "Only the discussion starter can edit it.");
             title = discussion.Topic.Title;
+            category = discussion.Topic.Category;
             body = discussion.Body;
             images = discussion.Images;
             tags = string.Join(", ", discussion.Topic.Tags);
@@ -87,7 +104,8 @@
     private Task Save() => Act(async () =>
     {
         var id = Id ?? draftId;
-        await Forum.SaveTopic(id, new(title, body, tags, audience == "verified", closed, images), Id is null);
+        if (!ForumCategories.Exists(category)) throw new ApiException(400, "Choose a category.");
+        await Forum.SaveTopic(id, new(title, body, tags, audience == "verified", closed, images, category), Id is null);
         Nav.NavigateTo($"/forum/{id}");
     });
 }

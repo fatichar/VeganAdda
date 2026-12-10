@@ -431,6 +431,7 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         b.Entity<Report>().HasOne<Account>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<ForumThread>().HasOne<Account>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ForumThread>().HasIndex(x => new { x.Created, x.Id });
+        b.Entity<ForumThread>().HasIndex(x => x.Category);
         b.Entity<ForumThread>().HasIndex(x => x.Tags).HasMethod("gin");
         b.Entity<ForumPost>().HasOne<ForumThread>().WithMany().HasForeignKey(x => x.ThreadId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ForumPost>().HasOne<Account>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Cascade);
@@ -462,6 +463,8 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         foreach (var e in b.Model.GetEntityTypes()) foreach (var p in e.GetProperties())
             if (p.ClrType == typeof(string)) p.SetMaxLength(p.Name is "Bio" or "Description" or "Text" ? 4000 : 600);
         b.Entity<ForumThread>().Property(x => x.Body).HasMaxLength(ForumLimits.ReplyLength);
+        // Discussions from before categories existed go under Random.
+        b.Entity<ForumThread>().Property(x => x.Category).HasMaxLength(32).HasDefaultValue(ForumCategories.Random);
         b.Entity<ForumPost>().Property(x => x.Body).HasMaxLength(ForumLimits.StoredReplyLength);
         b.Entity<Gathering>().Property(x => x.ContactPhone).HasMaxLength(16);
         b.Entity<VerificationRequest>().Property(r => r.Explanation).HasMaxLength(4000);

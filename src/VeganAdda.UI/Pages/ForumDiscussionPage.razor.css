@@ -28,6 +28,7 @@
 .forum-new-divider::before, .forum-new-divider::after { content: ""; flex: 1; border-top: 2px solid currentColor; }
 
 .forum-opening { border-top: 4px solid var(--green); }
+.forum-category { display: inline-block; margin-top: .45rem; padding: .1rem .6rem; border-radius: var(--r-pill); background: var(--green-50); color: var(--green); font-size: .82rem; font-weight: 600; }
 .forum-post-header { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
 .forum-opening h1 { font-size: clamp(1.38rem, 1.15rem + .75vw, 1.85rem); line-height: 1.22; letter-spacing: -.025em; margin: .75rem 0 0; color: var(--text); }
 

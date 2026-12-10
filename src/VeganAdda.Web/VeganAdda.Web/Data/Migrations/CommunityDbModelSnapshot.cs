@@ -289,6 +289,13 @@ namespace VeganAdda.Web.Data.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
 
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("random");
+
                     b.Property<bool>("Closed")
                         .HasColumnType("boolean");
 
@@ -314,6 +321,8 @@ namespace VeganAdda.Web.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
+
+                    b.HasIndex("Category");
 
                     b.HasIndex("Images");
 
