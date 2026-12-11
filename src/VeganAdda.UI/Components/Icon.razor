@@ -1,3 +1,6 @@
-<span class="material-symbols-outlined" aria-hidden="true">@Name</span>
-@code { [Parameter, EditorRequired] public string Name { get; set; } = ""; }
+<span class="material-symbols-outlined @CssClass" data-icon="@Name" aria-hidden="true"></span>
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public string? CssClass { get; set; }
+}
 

@@ -37,7 +37,7 @@
             popup = document.createElement('button');
             popup.type = 'button';
             popup.className = 'forum-quote-popup';
-            popup.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">format_quote</span>Quote';
+            popup.innerHTML = '<span class="material-symbols-outlined" data-icon="format_quote" aria-hidden="true"></span>Quote';
             // Pressing it must not clear the selection it is about to quote.
             popup.addEventListener('mousedown', e => e.preventDefault());
             popup.addEventListener('click', e => {
