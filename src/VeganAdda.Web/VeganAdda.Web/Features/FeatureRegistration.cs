@@ -45,6 +45,7 @@ public static class FeatureRegistration
         services.AddLogging();
         services.AddScoped<ChatContent>();
         services.AddSingleton<LifecycleEvents>();
+        services.AddSingleton<StartupReports>();
         services.AddScoped<VerificationService>();
         services.AddScoped<FeatureContext>();
         services.AddScoped<CommunityService>();

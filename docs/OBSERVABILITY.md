@@ -27,7 +27,20 @@ the session cookie is issued. These are best-effort operational logs, not a dura
 audit ledger. Filter by `AccountId` to follow a member's approval history, especially
 `ProfileApproved` followed by `ProfileResubmitted` or `ProfileApprovalRevoked`.
 
-Startup failures produce a Fatal event and shutdown flushes the logger. The process
+Browsers report app start-ups that did not go smoothly to `POST /api/startup-reports`,
+logged under `VeganAdda.Web.Observability.StartupReports`. `StartupOutcome` is
+`recovered` (needed download retries or automatic reloads, then started), `slow` (took
+8 seconds or more), `stuck` (still loading after 45 seconds), `reloading` (reloading
+itself after a failed download, or after a deploy removed the files it asked for) or
+`failed` (gave up after two automatic reloads). Each report also has `StartupSeconds`,
+`StartupRetries`, `StartupReloads`, `StartupReason` (`network`, `missing` or `start`),
+`StartupFile`, `StartupConnection` (the browser's estimate, such as `3g`) and
+`StartupBrowser` (family, major version and platform only). Reports carry no page,
+account or free text. The first two outcomes are Information; the rest are Warnings.
+Quick, clean start-ups send nothing, so compare counts with page views in Umami rather
+than reading the numbers as a failure rate.
+
+Server-side startup failures produce a Fatal event and shutdown flushes the logger. The process
 also rethrows startup exceptions to preserve a nonzero exit; runtime stderr can contain
 exception details and must have the same restricted access as application logs. Failures before the final logger is built are console-only; external uptime monitoring detects the resulting outage.
 

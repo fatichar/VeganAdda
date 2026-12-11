@@ -151,6 +151,61 @@ public class HttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Browsers_can_report_start_up_problems_without_a_session_and_only_known_values_are_logged()
+    {
+        using var client = Client();
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
+        var marker = Random.Shared.Next(1000, 3000);
+        var response = await client.PostAsJsonAsync("/api/startup-reports", new
+        {
+            outcome = "reloading", seconds = marker, retries = 3, reloads = 1, reason = "missing",
+            file = "../../etc/passwd?member=someone", connection = "3g", page = "/people/private"
+        });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var entry = Assert.Single(logs.Events, e => e.Properties.GetValueOrDefault("StartupSeconds") is ScalarValue { Value: int s } && s == marker);
+        Assert.Equal(LogEventLevel.Warning, entry.Level);
+        Assert.Equal("reloading", ((ScalarValue)entry.Properties["StartupOutcome"]).Value);
+        Assert.Equal("", ((ScalarValue)entry.Properties["StartupFile"]).Value);
+        Assert.Equal("Chrome 131 Android", ((ScalarValue)entry.Properties["StartupBrowser"]).Value);
+        Assert.DoesNotContain("private", entry.RenderMessage());
+
+        // Only the app's own start-up files are logged by name; an account id dressed up as one is dropped.
+        var home = await client.GetStringAsync("/");
+        var realFile = System.Text.RegularExpressions.Regex.Match(home, @"_framework/(blazor\.web\.[a-z0-9]{10}\.js)").Groups[1].Value;
+        Assert.NotEmpty(realFile);
+        var account = Guid.NewGuid();
+        foreach (var (reported, logged) in new[] { (realFile, realFile), ("blazor.web.zzzzzzzzzz.js", "blazor.web.js"), ($"{account:N}.wasm", ""), ($"{account}.wasm", "") })
+        {
+            var seconds = Random.Shared.Next(3001, 3600);
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/startup-reports", new { outcome = "failed", seconds, file = reported })).StatusCode);
+            var logEntry = Assert.Single(logs.Events, e => e.Properties.GetValueOrDefault("StartupSeconds") is ScalarValue { Value: int s } && s == seconds);
+            Assert.Equal(logged, ((ScalarValue)logEntry.Properties["StartupFile"]).Value);
+        }
+        Assert.DoesNotContain(logs.Events, e => e.RenderMessage().Contains(account.ToString("N")) || e.RenderMessage().Contains(account.ToString()));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/startup-reports", new { outcome = "anything" })).StatusCode);
+        var tooLarge = await client.PostAsync("/api/startup-reports", new StringContent($"{{\"outcome\":\"slow\",\"reason\":\"{new string('x', 5000)}\"}}", System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/startup-reports", new StringContent("not json", System.Text.Encoding.UTF8, "application/json"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Start_up_reports_have_their_own_rate_limit_that_leaves_sign_in_alone()
+    {
+        // A member of its own, so no other test shares these budgets.
+        using var client = Client(await f.Member());
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 12; i++)
+            statuses.Add((await client.PostAsJsonAsync("/api/startup-reports", new { outcome = "slow", seconds = 9 })).StatusCode);
+        Assert.Equal(10, statuses.Count(s => s == HttpStatusCode.NoContent));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+        // The 30-a-minute write budget, which sign-in also uses, is untouched by the reports above.
+        for (var i = 0; i < 30; i++)
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, (await client.PostAsJsonAsync("/api/rate-limit-probe", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.PostAsJsonAsync("/api/rate-limit-probe", new { })).StatusCode);
+    }
+
+    [Fact]
     public async Task App_is_installable_with_an_offline_page()
     {
         using var client = Client();

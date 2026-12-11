@@ -95,6 +95,41 @@ public class ObservabilityTests
                 ("Analytics:Umami:ScriptUrl", url), ("Analytics:Umami:WebsiteId", website)), environment));
     }
 
+    [Theory]
+    [InlineData("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.81 Mobile Safari/537.36", "Chrome 131 Android")]
+    [InlineData("Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36", "Samsung Internet 26 Android")]
+    [InlineData("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", "Safari 18 iOS")]
+    [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0", "Edge 131 Windows")]
+    [InlineData(null, "other other")]
+    public void Startup_reports_keep_only_the_browser_family_version_and_platform(string? userAgent, string browser)
+        => Assert.Equal(browser, StartupReports.Browser(userAgent));
+
+    [Fact]
+    public void Startup_report_file_names_must_be_the_apps_own_start_up_files()
+    {
+        var files = StartupReports.Files.From(["_framework/dotnet.native.brtyf2p7t5.wasm", "_framework/dotnet.native.brtyf2p7t5.wasm.br", "/_framework/App.Contracts.j0fq6sflid.wasm", "_content/VeganAdda.UI/app.5b6wj7h75h.css"]);
+        Assert.Contains("dotnet.native.brtyf2p7t5.wasm", files.Exact);
+        Assert.Contains("App.Contracts.wasm", files.Unversioned);
+        Assert.DoesNotContain("dotnet.native.brtyf2p7t5.wasm.br", files.Exact);
+        Assert.DoesNotContain(files.Exact, name => name.EndsWith(".css", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Startup_reports_reach_the_external_sink_with_their_own_fields_only()
+    {
+        var source = new LogEvent(DateTimeOffset.UtcNow, LogEventLevel.Information, null,
+            new MessageTemplateParser().Parse("Startup {StartupOutcome} after {StartupSeconds}s"),
+            [new("SourceContext", new ScalarValue(StartupReports.Category)),
+             new("StartupOutcome", new ScalarValue("recovered")),
+             new("StartupSeconds", new ScalarValue(12)),
+             new("AccountId", new ScalarValue(Guid.NewGuid())),
+             new("RequestPath", new ScalarValue("/people/private"))]);
+        var safe = Assert.IsType<LogEvent>(SafeOperationalLogSink.Sanitize(source));
+        Assert.Equal("recovered", ((ScalarValue)safe.Properties["StartupOutcome"]).Value);
+        Assert.False(safe.Properties.ContainsKey("AccountId"));
+        Assert.False(safe.Properties.ContainsKey("RequestPath"));
+    }
+
     [Fact]
     public void External_logs_drop_framework_events_exception_messages_and_unknown_properties()
     {

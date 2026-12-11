@@ -121,6 +121,10 @@ builder.Services.AddRateLimiter(o =>
             return RateLimitPartition.GetFixedWindowLimiter((ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous") + (preview ? ":anonymous-preview" : ":anonymous-people"),
                 _ => new() { PermitLimit = preview ? 120 : 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
         }
+        // Start-up reports get their own small budget, so they can never use up the one for sign-in and other writes.
+        if (ctx.Request.Path.Equals(StartupReports.Path, StringComparison.OrdinalIgnoreCase))
+            return RateLimitPartition.GetFixedWindowLimiter((member ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous") + ":startup-report",
+                _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
         if (!ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/auth") && !ctx.Request.Path.StartsWithSegments("/hubs"))
             return RateLimitPartition.GetNoLimiter("static-and-pages");
         var sensitive = HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method) || HttpMethods.IsDelete(ctx.Request.Method);
@@ -229,6 +233,7 @@ if (dev && builder.Configuration.GetValue<bool>("Development:Enabled"))
 }
 app.MapCommunityFeatures();
 app.MapMedia();
+StartupReports.Map(app);
 app.MapHub<CommunityHub>("/hubs/community").RequireAuthorization();
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveWebAssemblyRenderMode().AddAdditionalAssemblies(typeof(VeganAdda.Web.Client._Imports).Assembly, typeof(VeganAdda.UI._Imports).Assembly);

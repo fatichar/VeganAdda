@@ -37,11 +37,13 @@ public sealed class SafeOperationalLogSink(Logger destination) : ILogEventSink, 
         var category = source.Properties.GetValueOrDefault("SourceContext") is ScalarValue { Value: string value } ? value : "";
         var request = category == "Serilog.AspNetCore.RequestLoggingMiddleware";
         var lifecycle = category == LifecycleEvents.Category;
-        if (source.Level < LogEventLevel.Information || (source.Level < LogEventLevel.Warning && !lifecycle) ||
+        var startup = category == StartupReports.Category;
+        if (source.Level < LogEventLevel.Information || (source.Level < LogEventLevel.Warning && !lifecycle && !startup) ||
             !(category.StartsWith("VeganAdda.", StringComparison.Ordinal) || request || source.Level == LogEventLevel.Fatal)) return null;
         var properties = source.Properties
             .Where(p => Allowed.Contains(p.Key) || (request && p.Key == "RequestPath")
-                || (lifecycle && p.Key is "EventName" or "AccountId" or "ActorId" or "Sent" or "Skipped" or "Failed" or "Unconfirmed" or "SubjectKind" or "SubjectId"))
+                || (lifecycle && p.Key is "EventName" or "AccountId" or "ActorId" or "Sent" or "Skipped" or "Failed" or "Unconfirmed" or "SubjectKind" or "SubjectId")
+                || (startup && p.Key.StartsWith("Startup", StringComparison.Ordinal)))
             .Select(p => new LogEventProperty(p.Key, p.Value)).ToList();
         if (source.Exception is not null && !source.Properties.ContainsKey("ExceptionType"))
             properties.Add(new("ExceptionType", new ScalarValue(source.Exception.GetType().Name)));
