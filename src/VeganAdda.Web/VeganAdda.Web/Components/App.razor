@@ -34,7 +34,8 @@
 <body>
     <Routes @rendermode="InteractiveWebAssembly" />
     <script src="@Assets["_content/VeganAdda.UI/realtime.js"]"></script>
-    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="@Assets["_framework/blazor.web.js"]" autostart="false"></script>
+    <script src="@Assets["_content/VeganAdda.UI/startup.js"]"></script>
     @if (!string.IsNullOrEmpty(Analytics.WebsiteId))
     {
         <script src="@Assets["js/analytics.js"]" defer></script>
