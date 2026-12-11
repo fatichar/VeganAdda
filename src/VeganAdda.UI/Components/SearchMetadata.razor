@@ -2,25 +2,47 @@
 @inject NavigationManager Nav
 
 <HeadContent>
-    @if (CanonicalPath is { } path)
-    {
-        <link rel="canonical" href="@($"https://veganadda.com{path}")" />
-    }
-    else if (!AwaitingEvent)
+    @if (NoIndex)
     {
         <meta name="robots" content="noindex, follow" />
+    }
+    else if (CanonicalPath is { } path)
+    {
+        <link rel="canonical" href="@(SiteAddress.Origin + path)" />
+    }
+    else if (!Awaiting)
+    {
+        <meta name="robots" content="noindex, follow" />
+    }
+    @if (ChildContent is null)
+    {
+        <meta name="description" content="Find your vegan people. An India-first community for friendship, shared interests, networking and activism." />
+    }
+    else
+    {
+        @ChildContent
     }
 </HeadContent>
 
 @code {
     // True: the event exists. False: it is missing. Null: not yet known (or a transient error).
     [Parameter] public bool? EventAvailable { get; set; }
+    /// <summary>The address search engines should list this page under, set by pages with public content.</summary>
+    [Parameter] public string? Canonical { get; set; }
+    /// <summary>A public page that should still stay out of search results, such as a filtered list.</summary>
+    [Parameter] public bool NoIndex { get; set; }
+    /// <summary>Set while a page's public content is still loading, so it is not marked as unindexable meanwhile.</summary>
+    [Parameter] public bool Loading { get; set; }
+    /// <summary>The page's own description and sharing preview, in place of the site-wide description.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
     // Only public content gets an indexable canonical. Member-only screens show
     // sign-in prompts to crawlers and must not become duplicate search results.
     private string? CanonicalPath
     {
         get
         {
+            if (Canonical is not null) return Canonical;
             var path = new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant();
             if (path is "" or "/events" or "/help" or "/privacy" or "/terms")
                 return path == "" ? "/" : path;
@@ -29,7 +51,7 @@
             return null;
         }
     }
-    private bool AwaitingEvent => EventAvailable is null && EventId(new Uri(Nav.Uri).AbsolutePath.TrimEnd('/')) is not null;
+    private bool Awaiting => Loading || (EventAvailable is null && EventId(new Uri(Nav.Uri).AbsolutePath.TrimEnd('/')) is not null);
     private static Guid? EventId(string path)
         => path.StartsWith("/events/", StringComparison.OrdinalIgnoreCase) && Guid.TryParse(path[8..], out var id) ? id : null;
 

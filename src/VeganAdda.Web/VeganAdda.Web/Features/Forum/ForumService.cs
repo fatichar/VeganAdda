@@ -7,6 +7,8 @@ using VeganAdda.Web.Features.Shared;
 
 namespace VeganAdda.Web.Features.Forum;
 
+public sealed record ForumSitemapEntry(Guid Id, string Title, DateTimeOffset Updated);
+
 public sealed class ForumService(FeatureContext context, ProfileVisibility visibility) : FeatureService(context)
 {
     private const int PageSize = 15;
@@ -15,8 +17,8 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
     public async Task<Page<ForumTopic>> ListTopics(string tag, int page, string category = "", string sort = ForumSorts.Latest,
         CancellationToken ct = default)
     {
-        var me = await User();
-        var authors = visibility.Query();
+        var me = await Reader();
+        var authors = visibility.ForumAuthors();
         var threads = db.ForumThreads.Where(t => authors.Any(a => a.Id == t.AuthorId));
         if (!string.IsNullOrWhiteSpace(tag))
         {
@@ -44,7 +46,7 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
                 .Max(p => (DateTimeOffset?)p.Created) ?? t.Created)
         };
         var ids = await ordered.ThenByDescending(t => t.Id).Skip((page - 1) * PageSize).Take(PageSize).Select(t => t.Id).ToListAsync(ct);
-        var items = await Topics(db.ForumThreads.Where(t => ids.Contains(t.Id)), authors, me.Id).ToListAsync(ct);
+        var items = await Topics(db.ForumThreads.Where(t => ids.Contains(t.Id)), authors, me).ToListAsync(ct);
         return new(items.OrderBy(item => ids.IndexOf(item.Id)).ToList(), total, page, PageSize);
     }
 
@@ -55,7 +57,7 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         prefix = Regex.Replace((prefix ?? "").Trim(), @"[\s-]+", "-").ToLowerInvariant();
         if (prefix.Length is 0 or > 32) return [];
         var word = "-" + prefix;
-        var authors = visibility.Query();
+        var authors = visibility.ForumAuthors();
         return await db.ForumThreads.Where(t => authors.Any(a => a.Id == t.AuthorId))
             .SelectMany(t => t.Tags)
             .Where(tag => tag.StartsWith(prefix) || tag.Contains(word))
@@ -66,17 +68,18 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
 
     public async Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null, CancellationToken ct = default)
     {
-        var me = await User();
-        var authors = visibility.Query();
+        var me = await Reader();
+        var member = Viewer.HasValue;
+        var authors = visibility.ForumAuthors();
         var thread = await (from t in db.ForumThreads
                             join a in authors on t.AuthorId equals a.Id
                             where t.Id == id
                             select new
                             {
                                 t,
-                                Author = new ForumAuthor(a.Id, a.Name, a.VeganVerified, a.Photo, PeopleProjection.GetPhotoFocus(a)),
+                                Author = new ForumAuthor(a.Id, a.Name, a.VeganVerified, PeopleProjection.ForumPhoto(a, member), PeopleProjection.GetPhotoFocus(a)),
                                 Score = db.ForumVotes.Where(v => v.TargetId == t.Id && authors.Any(voter => voter.Id == v.UserId)).Sum(v => v.Value),
-                                MyVote = db.ForumVotes.Where(v => v.TargetId == t.Id && v.UserId == me.Id).Select(v => v.Value).FirstOrDefault()
+                                MyVote = db.ForumVotes.Where(v => v.TargetId == t.Id && v.UserId == me).Select(v => v.Value).FirstOrDefault()
                             })
             .AsNoTracking().SingleOrDefaultAsync(ct) ?? throw Missing();
         var replies = from p in db.ForumPosts
@@ -94,7 +97,7 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         }
         else if (page == 0)
         {
-            var through = await db.ForumReads.Where(r => r.UserId == me.Id && r.ThreadId == id)
+            var through = await db.ForumReads.Where(r => r.UserId == me && r.ThreadId == id)
                 .Select(r => (DateTimeOffset?)r.PostCreated).SingleOrDefaultAsync(ct);
             if (through is { } read)
             {
@@ -112,13 +115,13 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         page = PageWithin(page, total);
         var items = await replies.OrderBy(p => p.Post.Created).ThenBy(p => p.Post.Id)
             .Skip((page - 1) * PageSize).Take(PageSize)
-            .Select(p => new ForumReply(p.Post.Id, p.Post.Body, new(p.Author.Id, p.Author.Name, p.Author.VeganVerified, p.Author.Photo, PeopleProjection.GetPhotoFocus(p.Author)), p.Post.Created,
+            .Select(p => new ForumReply(p.Post.Id, p.Post.Body, new(p.Author.Id, p.Author.Name, p.Author.VeganVerified, PeopleProjection.ForumPhoto(p.Author, member), PeopleProjection.GetPhotoFocus(p.Author)), p.Post.Created,
                 p.Post.Images,
                 db.ForumVotes.Where(v => v.TargetId == p.Post.Id && authors.Any(voter => voter.Id == v.UserId)).Sum(v => v.Value),
-                db.ForumVotes.Where(v => v.TargetId == p.Post.Id && v.UserId == me.Id).Select(v => v.Value).FirstOrDefault())).ToListAsync(ct);
+                db.ForumVotes.Where(v => v.TargetId == p.Post.Id && v.UserId == me).Select(v => v.Value).FirstOrDefault())).ToListAsync(ct);
         var topic = thread.t;
         return new(new(topic.Id, topic.Title, topic.Tags, thread.Author, topic.Created, topic.VerifiedOnly, topic.Closed, total, thread.Score, thread.MyVote, topic.Category),
-            topic.Body, new(items, total, page, PageSize), !topic.Closed && (!topic.VerifiedOnly || await Verified(me.Id, ct)), topic.Images,
+            topic.Body, new(items, total, page, PageSize), member && !topic.Closed && (!topic.VerifiedOnly || await Verified(me, ct)), topic.Images,
             resume?.Id, resumeIsNew);
     }
 
@@ -266,7 +269,7 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
             vote.Value = input.Value;
         }
         await db.SaveChangesAsync(ct);
-        var authors = visibility.Query();
+        var authors = visibility.ForumAuthors();
         var score = await db.ForumVotes.Where(v => v.TargetId == target && authors.Any(a => a.Id == v.UserId)).SumAsync(v => v.Value, ct);
         await tx.CommitAsync(ct);
         return new(score, input.Value);
@@ -301,8 +304,9 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
     /// <summary>Whether the viewer may open an image because it is attached to a post they can read.</summary>
     public async Task<bool> CanReadImage(string url, CancellationToken ct = default)
     {
-        if (Viewer is not { } viewer || !await db.Profiles.Where(BasicProfile.Complete).AnyAsync(p => p.Id == viewer, ct)) return false;
-        var authors = visibility.Query();
+        // Forum posts are public, so signed-out visitors may open their images; members need a complete profile.
+        if (Viewer is { } viewer && !await db.Profiles.Where(BasicProfile.Complete).AnyAsync(p => p.Id == viewer, ct)) return false;
+        var authors = visibility.ForumAuthors();
         var threads = db.ForumThreads.Where(t => authors.Any(a => a.Id == t.AuthorId));
         return await threads.AnyAsync(t => t.Images.Contains(url), ct)
             || await db.ForumPosts.AnyAsync(p => p.Images.Contains(url) && authors.Any(a => a.Id == p.AuthorId)
@@ -320,10 +324,12 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         return list;
     }
 
-    private IQueryable<ForumTopic> Topics(IQueryable<ForumThread> threads, IQueryable<Profile> authors, Guid viewer) =>
-        from t in threads
+    private IQueryable<ForumTopic> Topics(IQueryable<ForumThread> threads, IQueryable<Profile> authors, Guid viewer)
+    {
+        var member = Viewer.HasValue;
+        return from t in threads
         join a in authors on t.AuthorId equals a.Id
-        select new ForumTopic(t.Id, t.Title, t.Tags, new(a.Id, a.Name, a.VeganVerified, a.Photo, PeopleProjection.GetPhotoFocus(a)), t.Created, t.VerifiedOnly, t.Closed,
+        select new ForumTopic(t.Id, t.Title, t.Tags, new(a.Id, a.Name, a.VeganVerified, PeopleProjection.ForumPhoto(a, member), PeopleProjection.GetPhotoFocus(a)), t.Created, t.VerifiedOnly, t.Closed,
             db.ForumPosts.Count(p => p.ThreadId == t.Id && authors.Any(author => author.Id == p.AuthorId)),
             db.ForumVotes.Where(v => v.TargetId == t.Id && authors.Any(voter => voter.Id == v.UserId)).Sum(v => v.Value),
             db.ForumVotes.Where(v => v.TargetId == t.Id && v.UserId == viewer).Select(v => v.Value).FirstOrDefault(),
@@ -334,14 +340,36 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
             db.ForumReads.Any(r => r.UserId == viewer && r.ThreadId == t.Id
                 && db.ForumPosts.Any(p => p.ThreadId == t.Id && p.AuthorId != viewer && p.Created > r.PostCreated
                     && authors.Any(author => author.Id == p.AuthorId))));
+    }
+
+    /// <summary>Every discussion a signed-out reader can open, for the sitemap.</summary>
+    public async Task<List<ForumSitemapEntry>> PublicDiscussions(CancellationToken ct = default)
+    {
+        var authors = visibility.ForumAuthors(asVisitor: true);
+        var entries = await db.ForumThreads.Where(t => authors.Any(a => a.Id == t.AuthorId))
+            .Select(t => new
+            {
+                t.Id,
+                t.Title,
+                Updated = db.ForumPosts.Where(p => p.ThreadId == t.Id && authors.Any(a => a.Id == p.AuthorId)).Max(p => (DateTimeOffset?)p.Created) ?? t.Created,
+            })
+            .OrderByDescending(e => e.Updated).ThenBy(e => e.Id).Take(SitemapLimit).ToListAsync(ct);
+        return entries.Select(e => new ForumSitemapEntry(e.Id, e.Title, e.Updated)).ToList();
+    }
+
+    // A sitemap file holds at most 50,000 addresses; the fixed pages take a few.
+    private const int SitemapLimit = 49_000;
+
+    // Anyone may read the forum. Members must still have a complete profile; visitors read as nobody.
+    private async Task<Guid> Reader() => Viewer.HasValue ? (await User()).Id : Guid.Empty;
 
     private async Task<ForumThread> VisibleThread(Guid id, CancellationToken ct) =>
-        await db.ForumThreads.SingleOrDefaultAsync(t => t.Id == id && visibility.Query().Any(a => a.Id == t.AuthorId), ct)
+        await db.ForumThreads.SingleOrDefaultAsync(t => t.Id == id && visibility.ForumAuthors().Any(a => a.Id == t.AuthorId), ct)
         ?? throw Missing();
 
     private async Task<ForumPost> VisibleReply(Guid threadId, Guid id, CancellationToken ct) =>
         await db.ForumPosts.SingleOrDefaultAsync(p => p.ThreadId == threadId && p.Id == id
-            && visibility.Query().Any(a => a.Id == p.AuthorId), ct) ?? throw Missing();
+            && visibility.ForumAuthors().Any(a => a.Id == p.AuthorId), ct) ?? throw Missing();
 
     private Task<bool> Verified(Guid member, CancellationToken ct) =>
         db.Profiles.AnyAsync(p => p.Id == member && p.IsVegan == true && p.VeganVerified && !p.TestProfile, ct);

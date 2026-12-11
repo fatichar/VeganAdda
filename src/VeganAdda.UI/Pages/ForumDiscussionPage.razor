@@ -1,4 +1,4 @@
-@page "/forum/{Id:guid}"
+@page "/forum/{Key}"
 @using Microsoft.JSInterop
 @inherits Screen
 @inject IForumApi Forum
@@ -7,6 +7,18 @@
 @inject IJSRuntime JS
 
 <PageTitle>@(discussion?.Topic.Title ?? "Forum discussion") · VeganAdda</PageTitle>
+<SearchMetadata Canonical="@Canonical" Loading="@(discussion is null && Error == "")">
+    @if (discussion is { } shown)
+    {
+        <meta name="description" content="@Description" />
+        <meta property="og:type" content="article" />
+        <meta property="og:site_name" content="VeganAdda" />
+        <meta property="og:title" content="@shown.Topic.Title" />
+        <meta property="og:description" content="@Description" />
+        <meta property="og:url" content="@(SiteAddress.Origin + Canonical)" />
+        @((MarkupString)ForumStructuredData.Script(shown, SiteAddress.Origin + Canonical))
+    }
+</SearchMetadata>
 <div class="forum-discussion" id="forum-top">
     <a class="forum-back" href="/forum"><Icon Name="arrow_back" />All discussions</a>
     <Feedback Error="@Error" Success="@Success" />
@@ -14,18 +26,12 @@
     {
         <p class="loading" role="status">Loading discussion…</p>
     }
-    else if (Session?.Id is null && Error == "")
-    {
-        <Empty Title="Sign in to read this discussion" Text="Join VeganAdda to read and reply in the Forum.">
-            <a class="button" href="@($"/signin?returnUrl={E(Current)}")">Sign in</a>
-        </Empty>
-    }
     else if (discussion is { } item)
     {
         var topic = item.Topic;
         <article class="forum-post forum-opening" id="forum-opening">
             <header class="forum-post-header">
-                <ForumByline Author="topic.Author" Created="topic.Created" />
+                <ForumByline Author="topic.Author" Created="topic.Created" Linked="Member" />
                 @if (MayRemove(topic.Author.Id))
                 {
                     <details class="forum-menu" data-menu>
@@ -54,12 +60,12 @@
                 {
                     <button type="button" class="forum-action-button" data-quote="@BodyId(topic.Id)" data-quote-post="@BodyId(topic.Id)" aria-label="Quote discussion" @onclick="() => Quote(topic.Id, topic.Author.Name, item.Body)"><Icon Name="format_quote" />Quote</button>
                 }
-                @if (Session?.Id != topic.Author.Id)
+                @if (Member && Session?.Id != topic.Author.Id)
                 {
                     <button type="button" class="forum-action-button" data-quote="@BodyId(topic.Id)" aria-label="@($"Reply privately to {topic.Author.Name}")" disabled="@Busy" @onclick="() => ReplyPrivately(topic.Id, topic.Author, item.Body)"><Icon Name="chat_bubble" />Reply privately</button>
                 }
-                <ShareLink @key="topic.Id" Label="Share" Title="@topic.Title" Path="@($"forum/{topic.Id:D}")" ButtonClass="forum-action-button" />
-                @if (Session?.Id != topic.Author.Id)
+                <ShareLink @key="topic.Id" Label="Share" Title="@topic.Title" Path="@(Canonical.TrimStart('/'))" ButtonClass="forum-action-button" />
+                @if (Member && Session?.Id != topic.Author.Id)
                 {
                     <button type="button" class="forum-action-button forum-report" aria-label="Report discussion" disabled="@Busy" @onclick="() => ChooseAction(null, remove: false)"><Icon Name="flag" />Report</button>
                 }
@@ -76,7 +82,7 @@
                 }
                 <article class="forum-post @(item.ResumeAt == reply.Id && !item.ResumeIsNew ? "forum-focused" : "")" id="@($"reply-{reply.Id}")" @key="reply.Id">
                     <header class="forum-post-header">
-                        <ForumByline Author="reply.Author" Created="reply.Created" />
+                        <ForumByline Author="reply.Author" Created="reply.Created" Linked="Member" />
                         @if (MayRemove(reply.Author.Id))
                         {
                             <details class="forum-menu" data-menu>
@@ -98,11 +104,11 @@
                         {
                             <button type="button" class="forum-action-button" data-quote="@BodyId(reply.Id)" data-quote-post="@BodyId(reply.Id)" aria-label="@($"Quote {reply.Author.Name}")" @onclick="() => Quote(reply.Id, reply.Author.Name, reply.Body)"><Icon Name="format_quote" />Quote</button>
                         }
-                        @if (Session?.Id != reply.Author.Id)
+                        @if (Member && Session?.Id != reply.Author.Id)
                         {
                             <button type="button" class="forum-action-button" data-quote="@BodyId(reply.Id)" aria-label="@($"Reply privately to {reply.Author.Name}")" disabled="@Busy" @onclick="() => ReplyPrivately(reply.Id, reply.Author, reply.Body)"><Icon Name="chat_bubble" />Reply privately</button>
                         }
-                        @if (Session?.Id != reply.Author.Id)
+                        @if (Member && Session?.Id != reply.Author.Id)
                         {
                             <button type="button" class="forum-action-button forum-report" aria-label="Report reply" disabled="@Busy" @onclick="() => ChooseAction(reply.Id, remove: false)"><Icon Name="flag" />Report</button>
                         }
@@ -137,6 +143,13 @@
             else if (topic.Closed)
             {
                 <p class="notice">This discussion is closed to new replies.</p>
+            }
+            else if (!Member)
+            {
+                <p class="forum-visitor">
+                    <span>Sign in to reply, vote or start your own discussion.</span>
+                    <a class="button small-button" href="@($"/signin?returnUrl={E(Current)}")">Sign in</a>
+                </p>
             }
             else
             {
@@ -196,7 +209,12 @@
 </div>
 
 @code {
-    [Parameter] public Guid Id { get; set; }
+    /// <summary>The address part after /forum/: the discussion's id, usually after its title.</summary>
+    [Parameter] public string Key { get; set; } = "";
+    private Guid Id => ForumLinks.IdFrom(Key) ?? Guid.Empty;
+    private bool Member => Session?.Id is not null;
+    private string Canonical => ForumLinks.Discussion(Id, discussion?.Topic.Title ?? "");
+    private string Description => discussion is { } shown ? ForumStructuredData.Summary(shown.Body, shown.Topic.Title) : "";
     [SupplyParameterFromQuery] public Guid? Post { get; set; }
     private ForumAuthor? connectWith;
     private string? scrollTo;
@@ -222,7 +240,13 @@
         uploading = false;
         replyDraft = Guid.NewGuid();
         ResetAction();
-        if (Session?.BasicProfileComplete != true) return;
+        // Anyone may read a discussion; members finish their basic profile first.
+        if (Member && Session?.BasicProfileComplete != true) return;
+        if (ForumLinks.IdFrom(Key) is null)
+        {
+            Error = "This discussion isn't available.";
+            return;
+        }
         await Run(async () =>
         {
             discussion = await Forum.GetDiscussion(Id, Post is null ? 0 : 1, Post);
@@ -276,6 +300,7 @@
     {
         if (discussion is not { } current) return;
         if (!source.StartsWith($"/forum/{Id:D}?", StringComparison.OrdinalIgnoreCase)
+            && !source.StartsWith($"{Canonical}?", StringComparison.OrdinalIgnoreCase)
             || !Guid.TryParse(source.AsSpan(source.LastIndexOf('=') + 1), out var post))
         {
             Nav.NavigateTo(source);
@@ -318,6 +343,8 @@
             scrollTo = null;
             await JS.InvokeVoidAsync("forumReading.show", element);
         }
+        // Reading positions belong to members.
+        if (!Member) return;
         if (discussion is { } shown && !ReferenceEquals(watched, shown.Replies.Items))
         {
             watched = shown.Replies.Items;

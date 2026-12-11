@@ -8,10 +8,10 @@ public static class ForumEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         var forum = api.MapGroup("/forum").RequireAuthorization();
-        forum.MapGet("/", (HttpContext c, ForumService s) => Json(s.ListTopics(Q(c, "tag"), Page(c), Q(c, "category"), Q(c, "sort"), c.RequestAborted))).WithName("Forum_List");
+        forum.MapGet("/", (HttpContext c, ForumService s) => Json(s.ListTopics(Q(c, "tag"), Page(c), Q(c, "category"), Q(c, "sort"), c.RequestAborted))).WithName("Forum_List").AllowAnonymous();
         forum.MapGet("/tags", (HttpContext c, ForumService s) => Json(s.SuggestTags(Q(c, "prefix"), c.RequestAborted))).WithName("Forum_Tags");
         forum.MapGet("/{id:guid}", (Guid id, HttpContext c, ForumService s) => Json(s.GetDiscussion(id, Q(c, "page") == "0" ? 0 : Page(c),
-            Guid.TryParse(Q(c, "post"), out var post) ? post : null, c.RequestAborted))).WithName("Forum_Discussion");
+            Guid.TryParse(Q(c, "post"), out var post) ? post : null, c.RequestAborted))).WithName("Forum_Discussion").AllowAnonymous();
         forum.MapPut("/{id:guid}/read", (Guid id, HttpContext c, ForumService s) => Json(s.MarkRead(id, Body<ForumReadInput>(c), c.RequestAborted))).WithName("Forum_Read");
         forum.MapPost("/{id:guid}", (Guid id, HttpContext c, ForumService s) => Json(s.SaveTopic(id, Body<ForumTopicInput>(c), true, c.RequestAborted))).WithName("Forum_Create");
         forum.MapPut("/{id:guid}", (Guid id, HttpContext c, ForumService s) => Json(s.SaveTopic(id, Body<ForumTopicInput>(c), false, c.RequestAborted))).WithName("Forum_Edit");

@@ -174,7 +174,11 @@ public class ForumTests(DatabaseFixture database)
             .SetProperty(p => p.Photo, "/media/starter.jpg").SetProperty(p => p.PhotoFocusX, 40).SetProperty(p => p.PhotoFocusY, 60));
         await Call(starter, f => f.SaveTopic(id, input, true));
 
-        await Fails(401, () => Call(null, f => f.GetDiscussion(id, 1)));
+        // The Forum is public, but a visitor can only read: this author keeps a private profile, so no photo.
+        var visitorView = await Call(null, f => f.GetDiscussion(id, 1));
+        Assert.Equal("Test Member", visitorView.Topic.Author.Name);
+        Assert.Equal("", visitorView.Topic.Author.Photo);
+        Assert.False(visitorView.CanReply);
         var listing = await Call(reader, f => f.ListTopics(tag.ToUpperInvariant(), 1));
         Assert.Equal(new[] { "meals-and-snacks", tag }, Assert.Single(listing.Items).Tags);
         var discussion = await Call(reader, f => f.GetDiscussion(id, 1));
@@ -301,7 +305,8 @@ public class ForumTests(DatabaseFixture database)
         Assert.Equal(new[] { photo }, Assert.Single(discussion.Replies.Items).Images);
         Assert.True(await Call(reader, f => f.CanReadImage(cover)));
         Assert.True(await Call(reader, f => f.CanReadImage(photo)));
-        Assert.False(await Call(null, f => f.CanReadImage(cover)));
+        // Forum posts are public, so their images are too.
+        Assert.True(await Call(null, f => f.CanReadImage(cover)));
 
         await using var db = database.Db();
         db.Blocks.Add(new() { Owner = reader, Subject = starter });
@@ -360,6 +365,78 @@ public class ForumTests(DatabaseFixture database)
         File.WriteAllText(Path.Combine("uploads", name), "");
         File.WriteAllText(Path.Combine("uploads", name + ".owner-" + owner.ToString("N")), "");
         return "/media/" + name;
+    }
+
+    [Fact]
+    public async Task Signed_out_visitors_read_every_real_members_posts_with_photos_only_from_public_profiles()
+    {
+        var open = await database.Member();
+        var reserved = await database.Member(pub: false);
+        var tester = await database.Member();
+        var suspended = await database.Member();
+        var category = ForumCategories.Pets;
+        var id = Guid.NewGuid();
+        var key = "v" + Guid.NewGuid().ToString("N")[..10];
+        await using (var db = database.Db())
+        {
+            await db.Profiles.Where(p => p.Id == open).ExecuteUpdateAsync(s => s.SetProperty(p => p.Name, "Asha Rao").SetProperty(p => p.Photo, "/media/" + new string('a', 32) + ".jpg"));
+            await db.Profiles.Where(p => p.Id == reserved).ExecuteUpdateAsync(s => s.SetProperty(p => p.Name, "Ravi Iyer").SetProperty(p => p.Photo, "/media/" + new string('b', 32) + ".jpg"));
+        }
+        await Call(reserved, f => f.SaveTopic(id, new("Feeding strays", "Where do you buy food?", key, false, Category: category), true));
+        await Call(open, f => f.AddReply(id, new(Guid.NewGuid(), "Our local shop")));
+        await Call(tester, f => f.AddReply(id, new(Guid.NewGuid(), "From a test profile")));
+        await Call(suspended, f => f.AddReply(id, new(Guid.NewGuid(), "From a suspended account")));
+        await using (var db = database.Db())
+        {
+            await db.Profiles.Where(p => p.Id == tester).ExecuteUpdateAsync(s => s.SetProperty(p => p.TestProfile, true));
+            await db.Accounts.Where(a => a.Id == suspended).ExecuteUpdateAsync(s => s.SetProperty(a => a.Suspended, true));
+        }
+
+        var topic = Assert.Single((await Call(null, f => f.ListTopics(key, 1, category))).Items);
+        Assert.Equal("Ravi Iyer", topic.Author.Name);
+        Assert.Equal("", topic.Author.Photo);
+        Assert.False(topic.Unread);
+        var discussion = await Call(null, f => f.GetDiscussion(id, 0));
+        Assert.False(discussion.CanReply);
+        var reply = Assert.Single(discussion.Replies.Items);
+        Assert.Equal("Asha Rao", reply.Author.Name);
+        Assert.Equal("/media/preview/" + new string('a', 32) + ".jpg", reply.Author.Photo);
+        Assert.Equal(1, discussion.Topic.ReplyCount);
+        // Members still see the original photo.
+        Assert.Equal("/media/" + new string('a', 32) + ".jpg", Assert.Single((await Call(reserved, f => f.GetDiscussion(id, 1))).Replies.Items, r => r.Author.Id == open).Author.Photo);
+
+        Assert.Contains(await Call(null, f => f.PublicDiscussions()), d => d.Id == id && d.Title == "Feeding strays");
+        await Fails(401, () => Call(null, f => f.AddReply(id, new(Guid.NewGuid(), "Hello"))));
+        await Fails(401, () => Call(null, f => f.MarkRead(id, new(id))));
+        await Fails(401, () => Call(null, f => f.SaveTopic(Guid.NewGuid(), new("Visitor", "", "", false), true)));
+
+        // A discussion started from a test profile stays hidden from visitors and the sitemap.
+        var hidden = Guid.NewGuid();
+        await using (var db = database.Db())
+            await db.Profiles.Where(p => p.Id == tester).ExecuteUpdateAsync(s => s.SetProperty(p => p.TestProfile, false));
+        await Call(tester, f => f.SaveTopic(hidden, new("Test only", "", key, false), true));
+        await using (var db = database.Db())
+            await db.Profiles.Where(p => p.Id == tester).ExecuteUpdateAsync(s => s.SetProperty(p => p.TestProfile, true));
+        await Fails(404, () => Call(null, f => f.GetDiscussion(hidden, 1)));
+        Assert.DoesNotContain(await Call(null, f => f.PublicDiscussions()), d => d.Id == hidden);
+    }
+
+    [Theory]
+    [InlineData("How do you get tofu crisp?", "how-do-you-get-tofu-crisp")]
+    [InlineData("Café & mithai — Pune!", "café-mithai-pune")]
+    [InlineData("शाकाहारी भोजन", "शाकाहारी-भोजन")]
+    [InlineData("!!!", "")]
+    public void Discussion_addresses_carry_a_readable_title_and_still_find_the_discussion(string title, string slug)
+    {
+        var id = Guid.NewGuid();
+        Assert.Equal(slug, ForumLinks.Slug(title));
+        var link = ForumLinks.Discussion(id, title);
+        Assert.Equal(slug.Length == 0 ? $"/forum/{id:D}" : $"/forum/{slug}-{id:D}", link);
+        Assert.Equal(id, ForumLinks.IdFrom(link["/forum/".Length..]));
+        Assert.Equal(id, ForumLinks.IdFrom(id.ToString("D")));
+        Assert.Null(ForumLinks.IdFrom("new"));
+        Assert.Null(ForumLinks.IdFrom("x" + id.ToString("D")));
+        Assert.True(ForumLinks.Slug(new string('a', 30) + " " + new string('b', 40)).Length <= 60);
     }
 
     private Task<T> Call<T>(Guid? member, Func<ForumService, Task<T>> operation) => database.Feature(member, operation);

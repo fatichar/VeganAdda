@@ -77,6 +77,11 @@ public class HttpTests : IDisposable
     [InlineData("/?utm_source=search", "https://veganadda.com/")]
     [InlineData("/help?utm_source=search", "https://veganadda.com/help")]
     [InlineData("/events", "https://veganadda.com/events")]
+    [InlineData("/forum", "https://veganadda.com/forum")]
+    [InlineData("/forum?category=food&utm_source=search", "https://veganadda.com/forum?category=food")]
+    [InlineData("/forum?sort=top", null)]
+    [InlineData("/forum?tag=tofu", null)]
+    [InlineData("/forum/new", null)]
     [InlineData("/signin?returnUrl=%2Fmessages", null)]
     [InlineData("/people/00000000-0000-0000-0000-000000000000", null)]
     [InlineData("/events/00000000-0000-0000-0000-000000000000", null)]
@@ -109,6 +114,40 @@ public class HttpTests : IDisposable
         var html = await client.GetStringAsync($"/events/{id.ToString("D").ToUpperInvariant()}?utm_source=search");
         Assert.Contains($"rel=\"canonical\" href=\"https://veganadda.com/events/{id:D}\"", html);
         Assert.DoesNotContain("noindex", html);
+    }
+
+    [Fact]
+    public async Task Signed_out_visitors_and_search_engines_can_read_a_forum_discussion()
+    {
+        var author = await f.Member(pub: false);
+        var id = Guid.NewGuid();
+        await f.Feature<VeganAdda.Web.Features.Forum.ForumService, Ok>(author, s => s.SaveTopic(id,
+            new("Crispy tofu at home?", "> Someone wrote:\n> quoted words\n\nHow do you get **tofu** crisp without frying </script> it?", "tofu", false, Category: ForumCategories.Food), true));
+        using var client = Client();
+        var api = await client.GetFromJsonAsync<ForumDiscussion>($"/api/forum/{id}?page=1");
+        Assert.Equal("Test Member", api!.Topic.Author.Name);
+        Assert.False(api.CanReply);
+
+        var canonical = $"https://veganadda.com/forum/crispy-tofu-at-home-{id:D}";
+        foreach (var path in new[] { $"/forum/{id}", $"/forum/old-title-{id}?post={id}", canonical[21..] })
+        {
+            var html = await client.GetStringAsync(path);
+            Assert.Contains($"rel=\"canonical\" href=\"{canonical}\"", html);
+            Assert.DoesNotContain("noindex", html);
+            Assert.Contains("<title>Crispy tofu at home? · VeganAdda</title>", html);
+            Assert.Contains("name=\"description\" content=\"How do you get tofu crisp without frying &lt;/script&gt; it?\"", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "name=\"description\""));
+            Assert.Contains("property=\"og:title\" content=\"Crispy tofu at home?\"", html);
+            var json = System.Text.RegularExpressions.Regex.Match(html, "<script type=\"application/ld\\+json\">(.*?)</script>").Groups[1].Value;
+            using var data = System.Text.Json.JsonDocument.Parse(json);
+            Assert.Equal("DiscussionForumPosting", data.RootElement.GetProperty("@type").GetString());
+            Assert.Equal(canonical, data.RootElement.GetProperty("url").GetString());
+            Assert.Equal("Test Member", data.RootElement.GetProperty("author").GetProperty("name").GetString());
+            Assert.Equal("How do you get tofu crisp without frying </script> it?", data.RootElement.GetProperty("text").GetString());
+            Assert.Contains("Sign in to reply", html);
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/forum/tags?prefix=to")).StatusCode);
+        Assert.Contains($"<loc>{canonical}</loc>", await client.GetStringAsync("/sitemap.xml"));
     }
 
     [Fact]

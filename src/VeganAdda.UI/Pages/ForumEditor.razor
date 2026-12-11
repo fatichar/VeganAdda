@@ -106,6 +106,6 @@
         var id = Id ?? draftId;
         if (!ForumCategories.Exists(category)) throw new ApiException(400, "Choose a category.");
         await Forum.SaveTopic(id, new(title, body, tags, audience == "verified", closed, images, category), Id is null);
-        Nav.NavigateTo($"/forum/{id}");
+        Nav.NavigateTo(ForumLinks.Discussion(id, title.Trim()));
     });
 }

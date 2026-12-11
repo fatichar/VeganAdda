@@ -1,6 +1,8 @@
 <Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="new[] { typeof(VeganAdda.UI._Imports).Assembly }" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
-        @if (routeData.PageType != typeof(VeganAdda.UI.Pages.EventDetail))
+        @* These pages render their own search metadata. *@
+        @if (routeData.PageType != typeof(VeganAdda.UI.Pages.EventDetail) && routeData.PageType != typeof(VeganAdda.UI.Pages.ForumPage)
+            && routeData.PageType != typeof(VeganAdda.UI.Pages.ForumDiscussionPage))
         {
             <VeganAdda.UI.Components.SearchMetadata />
         }

@@ -2,7 +2,18 @@
 @inherits Screen
 @inject IForumApi Forum
 
-<PageTitle>Forum · VeganAdda</PageTitle>
+<PageTitle>@PageHeading · VeganAdda</PageTitle>
+<SearchMetadata Canonical="@Canonical" NoIndex="@(Canonical is null)">
+    <meta name="description" content="@Description" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="VeganAdda" />
+    <meta property="og:title" content="@PageHeading" />
+    <meta property="og:description" content="@Description" />
+    @if (Canonical is not null)
+    {
+        <meta property="og:url" content="@(SiteAddress.Origin + Canonical)" />
+    }
+</SearchMetadata>
 <div class="forum-page">
     <header class="forum-header">
         <h1>Forum</h1>
@@ -12,13 +23,14 @@
         }
     </header>
     <Feedback Error="@Error" Success="@Success" />
-    @if (Session?.Id is null && Loaded && Error == "")
+    @if (Session?.Id is null && Loaded)
     {
-        <Empty Title="Join the discussion" Text="Sign in to read Forum and take part.">
-            <a class="button" href="@($"/signin?returnUrl={E(Current)}")">Sign in</a>
-        </Empty>
+        <p class="forum-visitor">
+            <span>Vegans talking about food, ethics, activism and more. Sign in to start a discussion or reply.</span>
+            <a class="button small-button" href="@($"/signin?returnUrl={E(Current)}")">Sign in</a>
+        </p>
     }
-    else if (Session?.Id is not null)
+    @if (Loaded && (Session?.Id is null || Session.BasicProfileComplete))
     {
         <nav class="forum-categories" aria-label="Categories">
             <a href="@Link("", Sort)" aria-current="@(Category is null ? "page" : null)">All</a>
@@ -75,11 +87,18 @@
                                 {
                                     <span class="forum-unread" title="New replies"><span class="sr-only">New replies: </span></span>
                                 }
-                                <a href="/forum/@topic.Id">@topic.Title</a>
+                                <a href="@ForumLinks.Discussion(topic.Id, topic.Title)">@topic.Title</a>
                             </h2>
                             <p class="forum-topic-meta">
                                 <a class="forum-topic-category" href="@Link(topic.Category, Sort, "")">@ForumCategories.Name(topic.Category)</a>
-                                <a href="/people/@topic.Author.Id">@topic.Author.Name</a>
+                                @if (Session?.Id is null)
+                                {
+                                    <span>@topic.Author.Name</span>
+                                }
+                                else
+                                {
+                                    <a href="/people/@topic.Author.Id">@topic.Author.Name</a>
+                                }
                                 <span aria-hidden="true">·</span>
                                 @if (topic.ReplyCount > 0 && topic.LastActivity is { } active)
                                 {
@@ -100,7 +119,7 @@
                         </div>
                         <div class="forum-topic-stats">
                             <span class="forum-topic-score" title="Score" aria-label="@($"Score {topic.Score}")"><Icon Name="arrow_upward" />@topic.Score</span>
-                            <a class="forum-topic-replies" href="@($"/forum/{topic.Id}#forum-replies")" aria-label="@($"{topic.ReplyCount} {(topic.ReplyCount == 1 ? "reply" : "replies")} to {topic.Title}")">
+                            <a class="forum-topic-replies" href="@(ForumLinks.Discussion(topic.Id, topic.Title) + "#forum-replies")" aria-label="@($"{topic.ReplyCount} {(topic.ReplyCount == 1 ? "reply" : "replies")} to {topic.Title}")">
                                 <Icon Name="chat_bubble" />
                                 <strong>@topic.ReplyCount</strong>
                             </a>
@@ -139,7 +158,8 @@
     {
         filter = Tag ?? "";
         topics = null;
-        if (Session?.BasicProfileComplete == true) await Load(1);
+        // Anyone may read the Forum; members finish their basic profile first.
+        if (Session?.Id is null || Session.BasicProfileComplete) await Load(1);
     }
 
     private Task Load(int page) => Run(async () => topics = await Forum.ListTopics(Tag ?? "", page, Category ?? "", CurrentSort));
@@ -154,6 +174,18 @@
         if (!string.IsNullOrWhiteSpace(tag)) query.Add($"tag={E(tag)}");
         return query.Count == 0 ? "/forum" : "/forum?" + string.Join('&', query);
     }
+
+    private string PageHeading => ForumCategories.Find(Category) is { } chosen ? $"{chosen.Name} · Forum" : "Vegan Forum";
+    private string Description => ForumCategories.Find(Category) is { } chosen
+        ? $"{chosen.Description}. Discussions among vegans in India on VeganAdda."
+        : "Discussions among vegans in India about food, ethics, animal rights, pets and meeting other vegans.";
+
+    // Search engines list the Forum and each category. Sorted and tag-filtered views repeat those, so they stay out.
+    private string? Canonical =>
+        !string.IsNullOrWhiteSpace(Tag) || CurrentSort != ForumSorts.Latest ? null
+        : Category is null ? "/forum"
+        : ForumCategories.Exists(Category) ? $"/forum?category={Category}"
+        : null;
 
     private void ApplyFilter() => Nav.NavigateTo(Link(Category, Sort, filter.Trim()));
 }

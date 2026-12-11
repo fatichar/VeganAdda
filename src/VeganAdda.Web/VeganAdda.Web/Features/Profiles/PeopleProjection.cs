@@ -28,6 +28,13 @@ public sealed class PeopleProjection(FeatureContext context) : FeatureService(co
     public const string PreviewPrefix = "/media/preview/";
     internal static string PreviewUrl(string photo) => photo.StartsWith("/media/", StringComparison.Ordinal) ? PreviewPrefix + photo[7..] : "";
 
+    /// <summary>
+    /// A forum author's photo. Everyone's name is public in the forum, but signed-out readers see only
+    /// the blurred preview, and only for members who turned on their public preview.
+    /// </summary>
+    internal static string ForumPhoto(Profile author, bool member) =>
+        member ? author.Photo : author.Public ? PreviewUrl(author.Photo) : "";
+
     // A fixed number of queries per page, never one query per card.
     public async Task<List<Person>> Many(List<Profile> profiles)
     {

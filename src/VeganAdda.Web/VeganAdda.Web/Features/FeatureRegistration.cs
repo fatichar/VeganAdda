@@ -14,6 +14,7 @@ using VeganAdda.Web.Features.Accounts;
 using VeganAdda.Web.Features.Saved;
 using VeganAdda.Web.Features.Stats;
 using VeganAdda.Web.Features.Forum;
+using VeganAdda.Web.Features.Search;
 using VeganAdda.Web.Observability;
 
 namespace VeganAdda.Web.Features;
@@ -36,6 +37,7 @@ public static class FeatureRegistration
         SavedEndpoints.Map(api);
         StatsEndpoints.Map(api);
         ForumEndpoints.Map(api);
+        SitemapEndpoints.Map(app);
     }
 
     public static IServiceCollection AddCommunityFeatures(this IServiceCollection services)
