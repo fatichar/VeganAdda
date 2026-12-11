@@ -74,7 +74,22 @@ prune_old_veganadda_images() {
 docker login ghcr.io --username "$registry_user" --password-stdin
 docker compose config --quiet
 prune_old_veganadda_images
-docker compose pull web web_standby migrate
+# A pull from the registry has stalled part-way at a few KB/s and used up the whole
+# deploy job. Give each attempt a time limit and start over on a fresh connection;
+# layers that finished downloading are kept. Nothing has changed on the server yet.
+pull_release() {
+  local attempt
+  for attempt in 1 2 3; do
+    if timeout --kill-after=20 240 docker compose pull web web_standby migrate; then
+      return 0
+    fi
+    echo "Pulling the release did not finish (attempt $attempt of 3); trying again." >&2
+    sleep 5
+  done
+  echo 'Could not pull the release. The running version is unchanged.' >&2
+  return 1
+}
+pull_release
 # File-backed Compose secrets retain the host file's permissions. Check access as
 # the image's non-root app user before stopping the existing web container.
 docker compose run -T --rm --no-deps --pull never --entrypoint /bin/sh web \

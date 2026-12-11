@@ -47,4 +47,9 @@ while IFS= read -r -d '' file; do
 done < <(find "$publish_dir" -type f -print0)
 
 (( file_count > 0 )) || { echo "Publish directory is empty: $publish_dir" >&2; exit 1; }
+# Layer digests include timestamps. Folders created here carry the build time, so
+# the 165 MB dependencies layer changed on every build and every deploy pulled it
+# again. A fixed time keeps it identical until a package actually changes. Only
+# server libraries live here; static files use content hashes, not file times.
+find "$layers_dir/dependencies" -exec touch -h -d '2000-01-01T00:00:00Z' {} +
 echo "Split $file_count published files into reusable Docker layers."
