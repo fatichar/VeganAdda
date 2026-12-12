@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using VeganAdda.Contracts;
 using VeganAdda.Web.Features.Verification;
 using VeganAdda.Web.Services;
@@ -43,6 +44,8 @@ public static class FeatureRegistration
     public static IServiceCollection AddCommunityFeatures(this IServiceCollection services)
     {
         services.AddLogging();
+        // Sanction appeal tokens; the host also configures where keys are kept.
+        services.AddDataProtection();
         services.AddScoped<ChatContent>();
         services.AddSingleton<LifecycleEvents>();
         services.AddSingleton<StartupReports>();
@@ -64,6 +67,7 @@ public static class FeatureRegistration
         services.AddScoped<EventsService>();
         services.AddScoped<ModerationService>();
         services.AddScoped<ReportDiscussionService>();
+        services.AddScoped<SanctionService>();
         services.AddScoped<ProfileReminderService>();
         services.AddScoped<NotificationsService>();
         services.AddScoped<ReferralsService>();

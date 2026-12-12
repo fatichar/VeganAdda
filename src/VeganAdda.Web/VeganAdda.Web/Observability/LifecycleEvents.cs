@@ -8,7 +8,7 @@ public enum LifecycleEvent
     // Member verification requests and verified-vegan referral responses.
     VerificationRequested, VerificationWithdrawn, VerificationReferralConfirmed, VerificationReferralDeclined,
     // Administrator actions on an account (actor is the administrator).
-    MemberSuspended, MemberRestored, AdminGranted, AdminRevoked, ModeratorGranted, ModeratorRevoked,
+    MemberSuspended, MemberBanned, MemberRestored, SanctionAppealed, SanctionAppealUpheld, AdminGranted, AdminRevoked, ModeratorGranted, ModeratorRevoked,
     ProfileFeatured, ProfileUnfeatured, TestProfileMarked, TestProfileCleared, ProfileChangesRequested,
     // Safety. Blocks record only the member who acted, never whom they blocked.
     MemberReported, MemberBlocked, MemberUnblocked,

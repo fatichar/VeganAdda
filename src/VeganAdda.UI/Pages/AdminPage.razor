@@ -125,7 +125,7 @@ else {
                     <div>
                         @if (p.HasProfile) { <button class="admin-member-name" disabled="@Busy" aria-expanded="@(expandedMember == p.Id ? "true" : "false")" aria-controls="member-profile-@p.Id" @onclick="() => ToggleMember(p.Id)">@p.Name<Icon Name="@(expandedMember == p.Id ? "expand_less" : "expand_more")" /></button> }
                         else { <strong>@p.Name</strong> }
-                        <small>@(p.Suspended ? "Suspended" : "Active") · @(p.IsVegan == true ? "Vegan" : p.IsVegan == false ? "Not vegan" : "Status missing") · @(p.Public ? "Public" : "Members only") · @(!p.HasProfile ? "No profile" : p.VeganVerified ? "Verified vegan" : "Unverified")@(p.HasProfile && !p.BasicProfileComplete ? " · Basic profile incomplete" : "")@(p.TestProfile ? " · Test profile" : "")@(p.Admin ? " · Admin" : p.Moderator ? " · Moderator" : "")</small>
+                        <small>@(p.Banned ? "Banned" : p.Suspended ? (p.SuspendedUntil is { } until ? $"Suspended until {until.ToLocalTime():d MMM yyyy}" : "Suspended") : "Active") · @(p.IsVegan == true ? "Vegan" : p.IsVegan == false ? "Not vegan" : "Status missing") · @(p.Public ? "Public" : "Members only") · @(!p.HasProfile ? "No profile" : p.VeganVerified ? "Verified vegan" : "Unverified")@(p.HasProfile && !p.BasicProfileComplete ? " · Basic profile incomplete" : "")@(p.TestProfile ? " · Test profile" : "")@(p.Admin ? " · Admin" : p.Moderator ? " · Moderator" : "")</small>
                     </div>
                 </div><div class="actions admin-member-actions">
                     @if (p.BasicProfileComplete && !p.VeganVerified && !p.Suspended && p.IsVegan == true) { <button class="secondary small-button" disabled="@Busy" @onclick='() => Moderate(p.Id, "confirm-vegan")'>Verify vegan status</button> }
@@ -138,7 +138,8 @@ else {
                                 @if (p.VeganVerified) { <button class="secondary small-button" disabled="@Busy" @onclick='() => ModerateFromMenu(p.Id, "remove-vegan-verification")'>Remove vegan verification</button> }
                                 <button class="secondary small-button" disabled="@Busy" @onclick='() => ModerateFromMenu(p.Id, p.TestProfile ? "normal-profile" : "test-profile")'>@(p.TestProfile ? "Mark real" : "Mark test")</button>
                                 <button class="secondary small-button" disabled="@Busy" @onclick='() => ModerateFromMenu(p.Id, p.Featured ? "unfeature" : "feature")'>@(p.Featured ? "Unfeature" : "Feature")</button>
-                                <button class="secondary small-button danger" disabled="@Busy" @onclick='() => ModerateFromMenu(p.Id, p.Suspended ? "restore" : "suspend")'>@(p.Suspended ? "Restore access" : "Suspend")</button>
+                                @if (p.Suspended) { <button class="secondary small-button danger" disabled="@Busy" @onclick='() => ModerateFromMenu(p.Id, "restore")'>@(p.Banned ? "Lift ban" : "Restore access")</button> }
+                                else if (!p.Admin) { <button class="secondary small-button danger" disabled="@Busy" @onclick="() => BeginSanction(p.Id)">Suspend or ban…</button> }
                                 @if (p.HasProfile && !p.Admin) {
                                     <button class="secondary small-button danger" disabled="@Busy" @onclick="() => BeginProfileDeletion(p.Id)">Delete profile and account</button>
                                 }
@@ -146,6 +147,10 @@ else {
                         }
                     </div>
                 </div></div>
+                @if (sanctioning == p.Id && !p.Suspended) {
+                    <SanctionForm MemberId="p.Id" MemberName="@p.Name" Busy="Busy" Submitted="input => Sanction(p.Id, input)" Cancel="() => sanctioning = null" />
+                    <Feedback Error="@sanctionError" />
+                }
                 @if (deletingMember == p.Id && p.HasProfile && !p.Admin) {
                     <section class="delete-section" aria-labelledby="delete-title-@p.Id">
                         <h3 id="delete-title-@p.Id">Delete @(p.Name)’s profile and account?</h3>
@@ -183,6 +188,32 @@ else {
         <Pagination PageNumber="@membersPage" PageSize="@pageSize" Total="@data.MembersTotal" Busy="@Busy" PageChanged="SetPage" />
     }
     else {
+        @if (data.Appeals is { Count: > 0 } appeals)
+        {
+            <section class="admin-appeals" aria-labelledby="appeals-title">
+                <h2 id="appeals-title">Appeals (@appeals.Count)</h2>
+                @foreach (var appeal in appeals)
+                {
+                    <article class="card admin-appeal" @key="appeal.Id">
+                        <div class="section-heading">
+                            <h3>@appeal.Member</h3>
+                            <span class="badge">@(!appeal.StillSanctioned ? "Sanction changed" : appeal.Banned ? "Banned" : appeal.Until is { } until ? $"Suspended until {until.ToLocalTime():d MMM yyyy}" : "Suspended")</span>
+                        </div>
+                        <dl class="report-parties">
+                            <div><dt>Reason given</dt><dd class="appeal-text">@(string.IsNullOrWhiteSpace(appeal.Reason) ? "No reason recorded" : appeal.Reason)</dd></div>
+                        </dl>
+                        <h4>Their appeal</h4>
+                        <p class="appeal-text">@appeal.Message</p>
+                        <small class="muted">Sent <time datetime="@appeal.Created.ToString("O")">@Date(appeal.Created)</time></small>
+                        <div class="actions">
+                            @if (appeal.StillSanctioned) { <button class="secondary" disabled="@Busy" @onclick='() => Moderate(appeal.MemberId, "restore")'>@(appeal.Banned ? "Lift ban" : "Restore access")</button> }
+                            <button class="secondary" disabled="@Busy" @onclick="() => Uphold(appeal.Id)">@(appeal.StillSanctioned ? "Keep the sanction" : "Close appeal")</button>
+                        </div>
+                    </article>
+                }
+            </section>
+            <h2 class="admin-reports-title">Reports</h2>
+        }
         @if (data.Reports.Count == 0) { <Empty Icon="shield" Title="No reports to review" Text="Member reports will appear here." /> }
         @foreach (var report in data.Reports)
         {
@@ -239,12 +270,17 @@ else {
                                 <button class="danger-button" disabled="@Busy" @onclick="() => pendingForumRemoval = report.Id">Delete reported @(report.ForumTarget.IsReply ? "reply" : "discussion and its replies")</button>
                             }
                         }
-                        @if (report.SubjectId != Guid.Empty)
+                        @if (report.SubjectId != Guid.Empty && sanctioning != report.SubjectId)
                         {
-                            <button class="danger-button" disabled="@Busy" @onclick='() => Moderate(report.SubjectId, "suspend")'>Suspend reported member</button>
+                            <button class="danger-button" disabled="@Busy" @onclick="() => BeginSanction(report.SubjectId, report.Id)">Suspend or ban reported member…</button>
                         }
                     }
                 </div>
+                @if (sanctioning == report.SubjectId && sanctioningReport == report.Id)
+                {
+                    <SanctionForm MemberId="report.SubjectId" MemberName="@report.Subject" Busy="Busy" Submitted="input => Sanction(report.SubjectId, input)" Cancel="() => sanctioning = null" />
+                    <Feedback Error="@sanctionError" />
+                }
             </article>
         }
         <Pagination PageNumber="@reportsPage" PageSize="@pageSize" Total="@data.ReportsTotal" Busy="@Busy" PageChanged="SetPage" />
@@ -424,7 +460,20 @@ else {
     void NewEvent() { edit = new(); eventPlace = new() { Country = adminProfile?.Country ?? "India", State = adminProfile?.State ?? "", City = adminProfile?.City ?? "" }; start = end = null; }
     void Edit(EventInput item) { edit = JsonSerializer.Deserialize<EventInput>(JsonSerializer.Serialize(item, Wire.Json), Wire.Json); eventPlace = new() { Country = item.Country, State = item.State, City = item.City }; var zone = TimeZoneInfo.FindSystemTimeZoneById(item.TimeZone); start = item.Start.HasValue ? TimeZoneInfo.ConvertTime(item.Start.Value, zone).DateTime : null; end = item.End.HasValue ? TimeZoneInfo.ConvertTime(item.End.Value, zone).DateTime : null; }
     Task SaveEvent() => Run(async () => { edit!.Country = eventPlace.Country; edit.State = eventPlace.State; edit.City = eventPlace.City; edit.LocalStart = start; edit.LocalEnd = end; await Api.Send<Ok>("admin/events", edit); await Refresh(); Success = "Event saved."; });
-    Task Moderate(Guid id, string action) => Run(async () => { await Api.Send<Ok>("admin/moderate", new ModerateInput(id, action)); await Refresh(); Success = action == "confirm-vegan" ? "Vegan status verified." : action == "remove-vegan-verification" ? "Vegan verification removed." : action == "dismiss" ? "Report dismissed." : "Community record updated."; });
+    Guid? sanctioning, sanctioningReport; string sanctionError = "";
+    void BeginSanction(Guid id, Guid? reportId = null) { openMemberActions = null; sanctioning = id; sanctioningReport = reportId; sanctionError = ""; }
+    async Task Sanction(Guid id, SanctionInput input) {
+        sanctionError = "";
+        await Run(async () => {
+            try { await Api.Send<Ok>($"admin/members/{id}/sanction", input); }
+            catch (ApiException ex) { sanctionError = ex.Message; return; }
+            sanctioning = sanctioningReport = null;
+            await Refresh();
+            Success = input.Kind == SanctionKind.Ban ? "Member banned. They’ll be told why by email and at sign-in." : $"Member suspended for {input.Days} days. They’ll be told why by email and at sign-in.";
+        });
+    }
+    Task Uphold(Guid appealId) => Run(async () => { await Api.Send<Ok>($"admin/appeals/{appealId}/uphold"); await Refresh(); Success = "Appeal closed. The sanction stays in place."; });
+    Task Moderate(Guid id, string action) => Run(async () => { await Api.Send<Ok>("admin/moderate", new ModerateInput(id, action)); await Refresh(); Success = action == "confirm-vegan" ? "Vegan status verified." : action == "remove-vegan-verification" ? "Vegan verification removed." : action == "dismiss" ? "Report dismissed." : action == "restore" ? "Access restored." : "Community record updated."; });
     async Task RequestProfileChanges(Guid id) {
         if (Busy) return;
         reviewFeedbackMember = id;

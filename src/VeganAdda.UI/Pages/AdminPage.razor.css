@@ -135,3 +135,8 @@
 .report-details h3 { margin: 8px 0; }
 .report-details:not([open]) .report-collapse, .report-details[open] .report-expand { display: none; }
 .report-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-appeals { display: grid; gap: 12px; margin-bottom: 24px; }
+.admin-appeals h2, .admin-reports-title { font-size: 1.3rem; margin: 0; }
+.admin-appeal h3 { font-size: 1.1rem; margin: 0; }
+.admin-appeal h4 { margin: 8px 0 0; font-size: .9rem; }
+.appeal-text { white-space: pre-wrap; overflow-wrap: anywhere; }

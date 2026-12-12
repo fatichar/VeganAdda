@@ -23,7 +23,12 @@ public sealed class FeatureRequestFilter(IAntiforgery csrf, FeatureContext conte
     {
         var ctx = invocation.HttpContext;
         if (context.Actor.Id is { } id && !await context.Db.Accounts.AnyAsync(a => a.Id == id && !a.Suspended, ctx.RequestAborted))
-            throw new ApiException(403, "Your account is suspended. Contact the community team for help.");
+        {
+            var account = await context.Db.Accounts.SingleOrDefaultAsync(a => a.Id == id, ctx.RequestAborted);
+            if (account == null) throw new ApiException(403, "Your account is unavailable.");
+            if (await VeganAdda.Web.Features.Moderation.SanctionService.BlockedMessage(context.Db, account) is { } blocked)
+                throw new ApiException(403, blocked + " Sign in again to see why or to appeal.");
+        }
         if (context.Actor.Id is { } active) await activity.Touch(active);
         if (ctx.Request.Method != "GET")
         {

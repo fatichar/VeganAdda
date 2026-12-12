@@ -11,30 +11,30 @@ public interface IProfileReminderEmailSender
     Task Send(string recipient, string name, CancellationToken cancellationToken = default);
 }
 
-public sealed class ProfileReminderEmailSender(IConfiguration configuration) : IProfileReminderEmailSender
+/// <summary>SMTP settings and delivery shared by the app's transactional emails.</summary>
+public sealed class SmtpMailer(IConfiguration configuration)
 {
     private readonly string host = configuration["Email:Smtp:Host"] ?? "";
     private readonly int port = int.TryParse(configuration["Email:Smtp:Port"], out var configuredPort) ? configuredPort : 587;
     private readonly string username = configuration["Email:Smtp:Username"] ?? "";
     private readonly string password = configuration["Email:Smtp:Password"] ?? "";
-    private readonly string fromAddress = configuration["Email:FromAddress"] ?? "";
-    private readonly string fromName = configuration["Email:FromName"] ?? "VeganAdda";
-    private readonly string appUrl = (configuration["Email:AppUrl"] ?? "").TrimEnd('/');
+    public string FromAddress { get; } = configuration["Email:FromAddress"] ?? "";
+    public string FromName { get; } = configuration["Email:FromName"] ?? "VeganAdda";
+    public string AppUrl { get; } = (configuration["Email:AppUrl"] ?? "").TrimEnd('/');
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(host)
         && port is > 0 and <= 65535
-        && !string.IsNullOrWhiteSpace(fromAddress)
-        && MailAddress.TryCreate(fromAddress, out _)
-        && Uri.TryCreate(appUrl, UriKind.Absolute, out var uri)
+        && !string.IsNullOrWhiteSpace(FromAddress)
+        && MailAddress.TryCreate(FromAddress, out _)
+        && Uri.TryCreate(AppUrl, UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttps
         && (string.IsNullOrWhiteSpace(username) == string.IsNullOrWhiteSpace(password));
 
-    public async Task Send(string recipient, string name, CancellationToken cancellationToken = default)
-    {
-        if (!IsConfigured) throw new InvalidOperationException("Profile reminder email delivery is not configured.");
-        if (!MailAddress.TryCreate(recipient, out var to)) throw new InvalidOperationException("Firebase did not provide a valid email address.");
+    public MailAddress From => new(FromAddress, FromName);
 
-        using var message = Compose(new MailAddress(fromAddress, fromName), to, name, appUrl);
+    public async Task Send(MailMessage message, CancellationToken cancellationToken)
+    {
+        if (!IsConfigured) throw new InvalidOperationException("Email delivery is not configured.");
         using var client = new SmtpClient(host, port)
         {
             EnableSsl = true,
@@ -42,6 +42,20 @@ public sealed class ProfileReminderEmailSender(IConfiguration configuration) : I
         };
         if (!string.IsNullOrWhiteSpace(username)) client.Credentials = new NetworkCredential(username, password);
         await client.SendMailAsync(message, cancellationToken);
+    }
+}
+
+public sealed class ProfileReminderEmailSender(SmtpMailer mailer) : IProfileReminderEmailSender
+{
+    public bool IsConfigured => mailer.IsConfigured;
+
+    public async Task Send(string recipient, string name, CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured) throw new InvalidOperationException("Profile reminder email delivery is not configured.");
+        if (!MailAddress.TryCreate(recipient, out var to)) throw new InvalidOperationException("Firebase did not provide a valid email address.");
+
+        using var message = Compose(mailer.From, to, name, mailer.AppUrl);
+        await mailer.Send(message, cancellationToken);
     }
 
     public const string Subject = "Complete your VeganAdda profile";

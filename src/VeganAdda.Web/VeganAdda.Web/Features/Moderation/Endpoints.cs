@@ -15,6 +15,13 @@ public static class ModerationEndpoints
         api.MapPost("/admin/profile-review", (HttpContext ctx, ModerationService service) => Json(service.ReviewProfile(Body<VeganVerificationInput>(ctx)))).WithName("Moderation_Post_3").RequireAuthorization();
         api.MapPost("/admin/profile-feedback", (HttpContext ctx, ModerationService service) => Json(service.RequestProfileChanges(Body<ProfileFeedbackInput>(ctx)))).WithName("Moderation_RequestProfileChanges").RequireAuthorization();
         api.MapPost("/moderation/profile-review", (HttpContext ctx, ModerationService service) => Json(service.ReviewProfile(Body<VeganVerificationInput>(ctx), moderator: true))).WithName("Moderation_Post_4").RequireAuthorization();
+        api.MapPost("/admin/members/{id:guid}/sanction", (Guid id, HttpContext ctx, SanctionService service) => Json(service.Sanction(id, Body<SanctionInput>(ctx))))
+            .WithName("Moderation_SanctionMember").RequireAuthorization();
+        api.MapPost("/admin/appeals/{id:guid}/uphold", (Guid id, SanctionService service) => Json(service.Uphold(id)))
+            .WithName("Moderation_UpholdAppeal").RequireAuthorization();
+        // Suspended and banned members have no session; the signed appeal token identifies them.
+        api.MapPost("/appeals", (HttpContext ctx, SanctionService service) => Json(service.Appeal(Body<SanctionAppealInput>(ctx))))
+            .WithName("Moderation_Appeal").AllowAnonymous();
         api.MapPost("/admin/moderate", (HttpContext ctx, ModerationService service) => Json(service.Moderate(Body<ModerateInput>(ctx)))).WithName("Moderation_Post_5").RequireAuthorization();
         api.MapGet("/reports", (HttpContext ctx, ReportDiscussionService service) => Json(service.MyReports(Page(ctx))))
             .WithName("Moderation_MyReports").RequireAuthorization();

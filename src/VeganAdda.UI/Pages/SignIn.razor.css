@@ -1,0 +1,7 @@
+.sanction-notice { margin: 20px 0; padding: 20px; border: 1px solid var(--line); border-left: 4px solid var(--error); border-radius: var(--r-surface); background: var(--surface); text-align: left; }
+.sanction-notice h2 { margin: 0 0 8px; font-size: 1.25rem; }
+.sanction-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sanction-appeal { display: grid; gap: 8px; margin-top: 12px; }
+.sanction-appeal label { font-weight: 600; }
+.sanction-appeal textarea { width: 100%; box-sizing: border-box; }
+.sanction-appeal button { justify-self: start; }

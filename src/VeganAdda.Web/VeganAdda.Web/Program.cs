@@ -76,9 +76,13 @@ builder.Services.AddScoped<IChangeBus, ChangeBus>();
 builder.Services.AddSingleton<FirebaseIdentityVerifier>();
 builder.Services.AddSingleton<IFirebaseIdentityVerifier>(s => s.GetRequiredService<FirebaseIdentityVerifier>());
 builder.Services.AddSingleton<IFirebaseUserEmailLookup>(s => s.GetRequiredService<FirebaseIdentityVerifier>());
+builder.Services.AddSingleton<SmtpMailer>();
 builder.Services.AddSingleton<IProfileReminderEmailSender, ProfileReminderEmailSender>();
+builder.Services.AddSingleton<ISanctionEmailSender, SanctionEmailSender>();
 builder.Services.AddHostedService<ChatPushWorker>();
 builder.Services.AddHostedService<ProfileReminderWorker>();
+builder.Services.AddSingleton<SanctionWorker>();
+builder.Services.AddHostedService(s => s.GetRequiredService<SanctionWorker>());
 builder.Services.AddHostedService<DataRetentionWorker>();
 builder.Services.AddSingleton<IChatPushSender, FirebaseChatPushSender>();
 builder.Services.AddRazorComponents().AddInteractiveWebAssemblyComponents();
@@ -164,6 +168,7 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["Content-Security-Policy"] = $"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'nonce-{cspNonce}' https://apis.google.com{analyticsOrigin}{recaptcha}{recaptchaScript}; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.bigdatacloud.net https://api-bdc.io https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com ws: wss:{analyticsOrigin}{recaptcha}; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com{recaptcha}{recaptchaFrame}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     if (!ctx.Request.Path.StartsWithSegments("/_framework") && !ctx.Request.Path.StartsWithSegments("/_content")) ctx.Response.Headers.CacheControl = "no-cache, no-store";
     try { await next(); }
+    catch (AccountSanctionedException ex) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = ex.Status; await ctx.Response.WriteAsJsonAsync(new { error = ex.Message, sanction = ex.Sanction }, Wire.Json); }
     catch (ApiException ex) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = ex.Status; await ctx.Response.WriteAsJsonAsync(new { error = ex.Message }); }
     catch (AntiforgeryValidationException) when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = 400; await ctx.Response.WriteAsJsonAsync(new { error = "Your session changed. Refresh this page and try again." }); }
     catch (Exception ex) when (!ctx.Response.HasStarted)
@@ -190,7 +195,7 @@ app.MapGet("/health/ready", async (CommunityDb db) =>
 });
 app.MapGet("/api/csrf", (HttpContext ctx, IAntiforgery csrf) => Results.Ok(new { token = csrf.GetAndStoreTokens(ctx).RequestToken }));
 app.MapGet("/api/auth/config", () => Results.Json(new FirebaseClientConfig(firebaseApiKey ?? "", firebaseAuthDomain ?? "", firebaseProjectId ?? "", firebaseAppId ?? "", firebaseConfigured), Wire.Json));
-app.MapPost("/auth/firebase", async (HttpContext ctx, CommunityDb db, IAntiforgery csrf, IFirebaseIdentityVerifier verifier, LifecycleEvents lifecycle, ActivityRecorder activity, FirebaseLoginInput? input) =>
+app.MapPost("/auth/firebase", async (HttpContext ctx, CommunityDb db, IAntiforgery csrf, IFirebaseIdentityVerifier verifier, LifecycleEvents lifecycle, ActivityRecorder activity, IDataProtectionProvider protection, FirebaseLoginInput? input) =>
 {
     await csrf.ValidateRequestAsync(ctx);
     if (!firebaseConfigured) return Results.Json(new { error = "Firebase Authentication is not configured for this environment." }, statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -208,7 +213,7 @@ app.MapPost("/auth/firebase", async (HttpContext ctx, CommunityDb db, IAntiforge
         account = new() { Subject = subject, Name = name.Length == 0 ? "New member" : name, Admin = builder.Configuration["Authentication:AdminFirebaseUid"] == identity.Uid };
         db.Accounts.Add(account); await db.SaveChangesAsync();
     }
-    if (account.Suspended) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (await SanctionService.BlockedMessage(db, account) != null) throw await SanctionService.Refusal(db, protection, account);
     await tx.CommitAsync();
     if (registered) lifecycle.Record(LifecycleEvent.AccountRegistered, account.Id);
     await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, Principal(account), new AuthenticationProperties { IsPersistent = true });
@@ -226,12 +231,12 @@ app.MapPost("/auth/signout", async (HttpContext ctx, IAntiforgery csrf, Communit
 });
 if (dev && builder.Configuration.GetValue<bool>("Development:Enabled"))
 {
-    app.MapPost("/auth/dev/{persona}", async (string persona, HttpContext ctx, CommunityDb db, IAntiforgery csrf) =>
+    app.MapPost("/auth/dev/{persona}", async (string persona, HttpContext ctx, CommunityDb db, IAntiforgery csrf, IDataProtectionProvider protection) =>
     {
         await csrf.ValidateRequestAsync(ctx);
         if (!DevelopmentSeed.Subjects.Contains(persona)) return Results.NotFound();
         var account = await db.Accounts.SingleAsync(a => a.Subject == "dev:" + persona);
-        if (account.Suspended) return Results.Forbid();
+        if (await SanctionService.BlockedMessage(db, account) != null) throw await SanctionService.Refusal(db, protection, account);
         await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, Principal(account), new AuthenticationProperties { IsPersistent = true }); return Results.Ok(new Ok());
     });
 }

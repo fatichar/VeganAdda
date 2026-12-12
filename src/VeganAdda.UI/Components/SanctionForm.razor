@@ -1,0 +1,42 @@
+@* Suspend for a fixed period or ban permanently. The reason is shown to the member at sign-in and by email. *@
+<section class="sanction-form" aria-labelledby="sanction-title-@MemberId">
+    <h3 id="sanction-title-@MemberId">Suspend or ban @MemberName</h3>
+    <fieldset>
+        <legend class="sr-only">Action</legend>
+        <label><input type="radio" name="sanction-kind-@MemberId" checked="@(kind == SanctionKind.Suspend)" disabled="@Busy" @onchange="() => kind = SanctionKind.Suspend" /> Suspend</label>
+        <label><input type="radio" name="sanction-kind-@MemberId" checked="@(kind == SanctionKind.Ban)" disabled="@Busy" @onchange="() => kind = SanctionKind.Ban" /> Ban permanently</label>
+    </fieldset>
+    @if (kind == SanctionKind.Suspend)
+    {
+        <label for="sanction-days-@MemberId">Length</label>
+        <select id="sanction-days-@MemberId" @bind="days" disabled="@Busy">
+            @foreach (var option in SanctionInput.SuspensionDays) { <option value="@option">@option days</option> }
+        </select>
+    }
+    <label for="sanction-reason-@MemberId">Reason (shown to the member)</label>
+    <textarea id="sanction-reason-@MemberId" rows="3" maxlength="@SanctionInput.MaxReasonLength" disabled="@Busy"
+              @bind="reason" @bind:event="oninput" placeholder="For example: repeated unwanted messages after being asked to stop."></textarea>
+    <p class="small muted">
+        @(kind == SanctionKind.Ban
+            ? "They can’t sign in again, and their profile is hidden. Their data is kept, and you can restore access later."
+            : "They can’t sign in until the period ends, and their profile is hidden until then.")
+        They’ll be told why by email and at sign-in, and can send one appeal.
+    </p>
+    <div class="actions">
+        <button class="danger-button" disabled="@(Busy || string.IsNullOrWhiteSpace(reason))" @onclick="Submit">
+            @(kind == SanctionKind.Ban ? "Ban member" : $"Suspend for {days} days")
+        </button>
+        <button class="secondary" disabled="@Busy" @onclick="Cancel">Cancel</button>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid MemberId { get; set; }
+    [Parameter, EditorRequired] public string MemberName { get; set; } = "";
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public EventCallback<SanctionInput> Submitted { get; set; }
+    [Parameter] public EventCallback Cancel { get; set; }
+    string kind = SanctionKind.Suspend, reason = "";
+    int days = SanctionInput.SuspensionDays[0];
+    Task Submit() => Submitted.InvokeAsync(new SanctionInput(kind, kind == SanctionKind.Ban ? 0 : days, reason.Trim()));
+}

@@ -33,14 +33,16 @@ public class BrowserApi(HttpClient http, PrerenderedReads prerendered) : ICommun
         if (!response.IsSuccessStatusCode)
         {
             string error = "Please try again. Your connection may have been interrupted.";
-            try { error = (await response.Content.ReadFromJsonAsync<Failure>())?.Error ?? error; } catch (JsonException) { }
+            Failure? failure = null;
+            try { failure = await response.Content.ReadFromJsonAsync<Failure>(Wire.Json); error = failure?.Error ?? error; } catch (JsonException) { }
+            if (failure?.Sanction is { } sanction) throw new AccountSanctionedException(sanction, error);
             throw new ApiException((int)response.StatusCode, error);
         }
         return (await response.Content.ReadFromJsonAsync<T>(Wire.Json))!;
     }
     private record Csrf(string Token);
     private record UploadResult(string Path);
-    private record Failure(string Error);
+    private record Failure(string Error, AccountSanction? Sanction = null);
 }
 public class BrowserPlatform(NavigationManager navigation, ICommunityApi api, IJSRuntime js, ILogger<BrowserPlatform> logger, IWebAssemblyHostEnvironment environment) : IPlatform, IAsyncDisposable
 {
@@ -89,6 +91,7 @@ public class BrowserPlatform(NavigationManager navigation, ICommunityApi api, IJ
             var target = ProfileSetup.SignInDestination(session.BasicProfileComplete, returnTo);
             navigation.NavigateTo(target, forceLoad: true);
         }
+        catch (AccountSanctionedException) { throw; }
         catch (ApiException ex) when (ex.Status != 429)
         {
             logger.LogWarning(ex, "Firebase Google sign-in failed at the server with HTTP {Status}.", ex.Status);

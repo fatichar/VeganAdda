@@ -487,6 +487,32 @@ namespace VeganAdda.Web.Data.Migrations
                     b.ToTable("EventContacts");
                 });
 
+            modelBuilder.Entity("VeganAdda.Web.Data.MemberSanction", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Banned")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("Since")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("Until")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("AccountId");
+
+                    b.HasIndex("Banned", "Until");
+
+                    b.ToTable("MemberSanctions");
+                });
+
             modelBuilder.Entity("VeganAdda.Web.Data.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -957,6 +983,72 @@ namespace VeganAdda.Web.Data.Migrations
                     b.ToTable("ReportMessages");
                 });
 
+            modelBuilder.Entity("VeganAdda.Web.Data.SanctionAppeal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("Resolved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("SanctionedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId", "SanctionedAt")
+                        .IsUnique();
+
+                    b.HasIndex("Resolved", "Created");
+
+                    b.ToTable("SanctionAppeals");
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.SanctionNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("AvailableAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("SanctionedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("Status", "AvailableAt");
+
+                    b.ToTable("SanctionNotices");
+                });
+
             modelBuilder.Entity("VeganAdda.Web.Data.Saved", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1222,6 +1314,15 @@ namespace VeganAdda.Web.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("VeganAdda.Web.Data.MemberSanction", b =>
+                {
+                    b.HasOne("VeganAdda.Web.Data.Account", null)
+                        .WithOne()
+                        .HasForeignKey("VeganAdda.Web.Data.MemberSanction", "AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("VeganAdda.Web.Data.Notification", b =>
                 {
                     b.HasOne("VeganAdda.Web.Data.Report", null)
@@ -1339,6 +1440,24 @@ namespace VeganAdda.Web.Data.Migrations
                     b.HasOne("VeganAdda.Web.Data.Report", null)
                         .WithMany()
                         .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.SanctionAppeal", b =>
+                {
+                    b.HasOne("VeganAdda.Web.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.SanctionNotice", b =>
+                {
+                    b.HasOne("VeganAdda.Web.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
