@@ -41,6 +41,22 @@ public class DiscoveryScrollTests
     }
 
     [Fact]
+    public async Task Shuffle_is_the_default_and_keeps_one_seed_across_pages_and_sort_changes()
+    {
+        var api = new PeopleApi();
+        var screen = new Harness(api);
+        api.Results.Enqueue(() => Task.FromResult(new Page<Person>([], 0, 1, 20)));
+        await screen.ChooseField("age");
+        api.Results.Enqueue(() => Task.FromResult(new Page<Person>([], 0, 1, 20)));
+        await screen.ChooseField("random");
+        await screen.ChooseOrder(true);
+        Assert.Equal(new[] { DiscoverySort.Age, DiscoverySort.Random }, api.Sorts);
+        Assert.Single(api.Seeds.Distinct());
+        Assert.NotEqual(0, api.Seeds[0]);
+        Assert.NotEqual(api.Seeds[0], new Harness(new PeopleApi()).Seed);
+    }
+
+    [Fact]
     public async Task Typing_groups_keystrokes_and_clearing_search_reloads_the_first_page()
     {
         var api = new PeopleApi(); var screen = new Harness(api) { ManualDebounce = true };
@@ -178,6 +194,7 @@ public class DiscoveryScrollTests
             typeof(Discover).GetField("latitude", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(this, (double?)18.52);
             typeof(Discover).GetField("longitude", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(this, (double?)73.85);
         }
+        public int Seed => (int)typeof(Discover).GetField("seed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(this)!;
         public Task ChooseField(string field) => (Task)typeof(Discover).GetMethod("ChangeSortField", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(this, [field])!;
         public Task ChooseOrder(bool descending) => (Task)typeof(Discover).GetMethod("ChangeSortOrder", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(this, [descending])!;
         public Task ParentRerender()
@@ -192,8 +209,9 @@ public class DiscoveryScrollTests
         public List<int> Pages = [];
         public List<string> Sorts = [];
         public List<string> Searches = [];
+        public List<int> Seeds = [];
         public Queue<Func<Task<Page<Person>>>> Results = new();
-        public Task<Page<Person>> SearchPeople(DiscoveryInput input) { Pages.Add(input.Page); Sorts.Add(input.Sort); Searches.Add(input.Search); return Results.Dequeue()(); }
+        public Task<Page<Person>> SearchPeople(DiscoveryInput input) { Pages.Add(input.Page); Sorts.Add(input.Sort); Seeds.Add(input.Seed); Searches.Add(input.Search); return Results.Dequeue()(); }
         public Task<ProfileInput> GetProfile() => throw new NotSupportedException();
         public Task<Person> GetPerson(Guid id) => throw new NotSupportedException();
         public Task<Ok> SaveProfile(ProfileInput input) => throw new NotSupportedException();

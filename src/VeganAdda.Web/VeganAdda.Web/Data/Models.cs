@@ -402,6 +402,8 @@ public class VerificationReferral
 }
 public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(options)
 {
+    /// <summary>PostgreSQL md5(text); translatable in queries only.</summary>
+    public static string Md5(string value) => throw new NotSupportedException();
     public DbSet<ForumThread> ForumThreads => Set<ForumThread>();
     public DbSet<ForumPost> ForumPosts => Set<ForumPost>();
     public DbSet<ForumVote> ForumVotes => Set<ForumVote>();
@@ -436,6 +438,7 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
     public DbSet<ActivityCounter> ActivityCounters => Set<ActivityCounter>();
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.HasDbFunction(typeof(CommunityDb).GetMethod(nameof(Md5))!).HasName("md5").IsBuiltIn();
         // Preserve the existing text columns and values, including the active-request index.
         b.Entity<VerificationRequest>().Property(r => r.Status).HasMaxLength(600)
             .HasConversion(value => value.Label(), value => VerificationStorage.ParseVerification(value));
