@@ -151,6 +151,38 @@ public class HttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Admin_can_dismiss_a_report_as_unfounded_and_reporter_sees_it_as_reviewed()
+    {
+        var reporter = await f.Member();
+        var subject = await f.Member();
+        var reviewer = await f.Member(admin: true);
+        using var reportingClient = Client(reporter);
+        using var admin = Client(reviewer);
+        await Post(reportingClient, $"/api/people/{subject}/report", new ReportInput(subject, "Harassment", "Unfounded claim."));
+
+        const string reportsPath = "/api/admin?section=Reports";
+        var report = Assert.Single((await admin.GetFromJsonAsync<AdminData>(reportsPath, Wire.Json))!.Reports, r => r.SubjectId == subject);
+        Assert.Equal(reporter, report.ReporterId);
+        Assert.True(report.ReporterHasProfile);
+        Assert.True(report.SubjectHasProfile);
+
+        await Post(admin, "/api/admin/moderate", new ModerateInput(report.Id, "dismiss"));
+        await Post(admin, "/api/admin/moderate", new ModerateInput(report.Id, "dismiss"));
+        Assert.Equal(HttpStatusCode.Conflict, (await PostAllowFailure(admin, "/api/admin/moderate", new ModerateInput(report.Id, "resolve"))).StatusCode);
+
+        var dismissed = Assert.Single((await admin.GetFromJsonAsync<AdminData>(reportsPath, Wire.Json))!.Reports, r => r.Id == report.Id);
+        Assert.True(dismissed.Resolved);
+        Assert.True(dismissed.Dismissed);
+        Assert.True((await admin.GetFromJsonAsync<ReportDiscussion>($"/api/admin/reports/{report.Id}", Wire.Json))!.Report.Dismissed);
+        Assert.Single(logs.Events, e => Name(e) == "ReportDismissed" && e.Properties["SubjectId"] is ScalarValue { Value: Guid id } && id == report.Id);
+
+        var mine = Assert.Single((await reportingClient.GetFromJsonAsync<Page<ReportSummary>>("/api/reports", Wire.Json))!.Items);
+        Assert.True(mine.Resolved);
+        Assert.False(mine.Dismissed);
+        Assert.False((await reportingClient.GetFromJsonAsync<ReportDiscussion>($"/api/reports/{report.Id}", Wire.Json))!.Report.Dismissed);
+    }
+
+    [Fact]
     public async Task Reporter_and_multiple_admins_share_a_private_conversation_under_one_team_identity()
     {
         var reporter = await f.Member();
@@ -179,6 +211,8 @@ public class HttpTests : IDisposable
         Assert.Equal("Reporting member", report.Reporter);
         Assert.Equal("Reported member", report.Subject);
         Assert.Equal("Repeated unsolicited links.", report.Details);
+        Assert.Equal(reporter, report.ReporterId);
+        Assert.False(report.Dismissed);
         var submitted = await reportingClient.GetFromJsonAsync<Page<ReportSummary>>("/api/reports", Wire.Json);
         Assert.Equal(report.Id, Assert.Single(submitted!.Items).Id);
         var memberPath = $"/api/reports/{report.Id}";

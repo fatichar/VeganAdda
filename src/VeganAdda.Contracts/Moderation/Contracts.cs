@@ -20,8 +20,10 @@ public static class AdminMemberSort
 public record ModerationData(List<ProfileReview> Profiles, List<EventReview> Events, int ProfilesTotal = 0, int EventsTotal = 0, int PageNumber = 1, int PageSize = 20);
 public record ForumReportTarget(Guid DiscussionId, bool IsReply, string? Body, string[]? Images = null);
 public record ReportView(Guid Id, string Reporter, Guid SubjectId, string Subject, string Reason, bool Resolved, DateTimeOffset Created,
-    string Details = "", string? Screenshot = null, ForumReportTarget? ForumTarget = null);
-public record ReportSummary(Guid Id, string Reason, bool Resolved, DateTimeOffset Created);
+    string Details = "", string? Screenshot = null, ForumReportTarget? ForumTarget = null,
+    Guid? ReporterId = null, bool ReporterHasProfile = false, bool SubjectHasProfile = false, bool Dismissed = false);
+/// <summary>Dismissed is reported to administrators only; reporters see a dismissed report as reviewed.</summary>
+public record ReportSummary(Guid Id, string Reason, bool Resolved, DateTimeOffset Created, bool Dismissed = false);
 public record ReportMessageView(Guid Id, bool FromTeam, string Message, DateTimeOffset Created);
 public record ReportDiscussion(ReportSummary Report, Page<ReportMessageView> Messages, bool CanReply, string? Reporter = null);
 public record ReportReadInput(DateTimeOffset SeenThrough);

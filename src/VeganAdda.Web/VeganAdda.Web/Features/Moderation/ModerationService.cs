@@ -45,7 +45,11 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
                             : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Body).FirstOrDefault(),
                         r.ForumPostId == null
                             ? db.ForumThreads.Where(t => t.Id == r.ForumThreadId).Select(t => t.Images).FirstOrDefault()
-                            : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Images).FirstOrDefault())))
+                            : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Images).FirstOrDefault()),
+                    r.ReporterId,
+                    r.ReporterId != null && db.Profiles.Any(p => p.Id == r.ReporterId),
+                    r.SubjectId != null && db.Profiles.Any(p => p.Id == r.SubjectId),
+                    r.Dismissed))
                 .ToListAsync()
             : [];
         var members = db.Accounts.AsQueryable();
@@ -179,9 +183,14 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         if (input.Action == "remove-vegan-verification") return await ReviewProfile(new(input.Id, false, "Vegan verification removed by an administrator."));
         var affected = new HashSet<Guid> { input.Id };
         if (input.Action == "remove-forum-post") return await RemoveReportedForumPost(input.Id, me.Id);
-        if (input.Action == "resolve")
+        var reportAction = input.Action is "resolve" or "dismiss";
+        if (reportAction)
         {
-            var report = await db.Reports.FindAsync(input.Id) ?? throw Missing(); report.Resolved = true; report.ResolvedAt = DateTimeOffset.UtcNow;
+            var report = await db.Reports.FindAsync(input.Id) ?? throw Missing();
+            var dismiss = input.Action == "dismiss";
+            if (report.Resolved && report.Dismissed == dismiss) return new Ok();
+            if (report.Resolved) throw new ApiException(409, report.Dismissed ? "This report was already dismissed." : "This report was already reviewed.");
+            report.Resolved = true; report.Dismissed = dismiss; report.ResolvedAt = DateTimeOffset.UtcNow;
         }
         else
         {
@@ -219,7 +228,7 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
             else throw Missing();
         }
         await db.SaveChangesAsync();
-        if (input.Action == "resolve") lifecycle.RecordSubject(LifecycleEvent.ReportResolved, "report", input.Id, me.Id);
+        if (reportAction) lifecycle.RecordSubject(input.Action == "dismiss" ? LifecycleEvent.ReportDismissed : LifecycleEvent.ReportResolved, "report", input.Id, me.Id);
         else lifecycle.Record(ModerationEvent(input.Action), input.Id, me.Id);
         affected.UnionWith(await db.Accounts.Where(a => a.Admin && !a.Suspended).Select(a => a.Id).ToListAsync()); await changes.Changed(affected.ToArray()); return new Ok();
     }

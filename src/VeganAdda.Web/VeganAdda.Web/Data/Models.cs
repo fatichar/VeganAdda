@@ -281,6 +281,8 @@ public class Report
     public string? Screenshot { get; set; }
     /// <summary>Whether moderation resolved the report.</summary>
     public bool Resolved { get; set; }
+    /// <summary>Whether moderation closed the report as unfounded, without taking action.</summary>
+    public bool Dismissed { get; set; }
     /// <summary>Report submission time.</summary>
     public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
     /// <summary>Time the report was resolved.</summary>

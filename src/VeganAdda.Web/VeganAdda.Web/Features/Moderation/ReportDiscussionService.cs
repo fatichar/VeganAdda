@@ -37,7 +37,7 @@ public sealed class ReportDiscussionService(FeatureContext context, LifecycleEve
             .Skip((page - 1) * PageSize).Take(PageSize)
             .Select(m => new ReportMessageView(m.Id, m.FromTeam, m.Message, m.Created)).ToListAsync();
         rows.Reverse();
-        return new(new(report.Id, report.Reason, report.Resolved, report.Created),
+        return new(new(report.Id, report.Reason, report.Resolved, report.Created, asAdmin && report.Dismissed),
             new(rows, total, page, PageSize), reporter is { Suspended: false }, asAdmin ? reporterName : null);
     }
 

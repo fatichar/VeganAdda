@@ -878,6 +878,9 @@ namespace VeganAdda.Web.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasDefaultValue("");
 
+                    b.Property<bool>("Dismissed")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid?>("ForumPostId")
                         .HasColumnType("uuid");
 

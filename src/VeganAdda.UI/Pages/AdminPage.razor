@@ -189,11 +189,11 @@ else {
             <article class="card admin-report" @key="report.Id">
                 <div class="section-heading">
                     <h2>@report.Reason</h2>
-                    <span class="badge">@(report.Resolved ? "Reviewed" : "Needs review")</span>
+                    <span class="badge">@(report.Dismissed ? "Dismissed" : report.Resolved ? "Reviewed" : "Needs review")</span>
                 </div>
                 <dl class="report-parties">
-                    <div><dt>Reporter</dt><dd>@report.Reporter</dd></div>
-                    <div><dt>Reported member</dt><dd>@report.Subject</dd></div>
+                    <div><dt>Reporter</dt><dd><ReportParty Id="report.ReporterId" Name="@report.Reporter" HasProfile="report.ReporterHasProfile" /></dd></div>
+                    <div><dt>Reported member</dt><dd><ReportParty Id="@(report.SubjectId == Guid.Empty ? null : report.SubjectId)" Name="@report.Subject" HasProfile="report.SubjectHasProfile" /></dd></div>
                 </dl>
                 <small class="muted">Submitted <time datetime="@report.Created.ToString("O")">@Date(report.Created)</time></small>
                 <details class="report-details">
@@ -214,11 +214,19 @@ else {
                         <ForumImages Images="target.Images ?? []" />
                     }
                 </details>
-                <p><a href="/admin/reports/@report.Id">Open report conversation</a></p>
-                @if (!report.Resolved)
-                {
-                    <div class="actions">
+                <div class="actions">
+                    @if (report.ReporterId != null)
+                    {
+                        <a class="button secondary" href="/admin/reports/@report.Id"><Icon Name="reply" />Reply to reporter</a>
+                    }
+                    else
+                    {
+                        <a class="button secondary" href="/admin/reports/@report.Id">Open report conversation</a>
+                    }
+                    @if (!report.Resolved)
+                    {
                         <button class="secondary" disabled="@Busy" @onclick='() => Moderate(report.Id, "resolve")'>Mark reviewed</button>
+                        <button class="secondary" disabled="@Busy" title="Close the report as unfounded without taking action" @onclick='() => Moderate(report.Id, "dismiss")'>Dismiss as unfounded</button>
                         @if (report.ForumTarget?.Body is not null)
                         {
                             @if (pendingForumRemoval == report.Id)
@@ -235,8 +243,8 @@ else {
                         {
                             <button class="danger-button" disabled="@Busy" @onclick='() => Moderate(report.SubjectId, "suspend")'>Suspend reported member</button>
                         }
-                    </div>
-                }
+                    }
+                </div>
             </article>
         }
         <Pagination PageNumber="@reportsPage" PageSize="@pageSize" Total="@data.ReportsTotal" Busy="@Busy" PageChanged="SetPage" />
@@ -416,7 +424,7 @@ else {
     void NewEvent() { edit = new(); eventPlace = new() { Country = adminProfile?.Country ?? "India", State = adminProfile?.State ?? "", City = adminProfile?.City ?? "" }; start = end = null; }
     void Edit(EventInput item) { edit = JsonSerializer.Deserialize<EventInput>(JsonSerializer.Serialize(item, Wire.Json), Wire.Json); eventPlace = new() { Country = item.Country, State = item.State, City = item.City }; var zone = TimeZoneInfo.FindSystemTimeZoneById(item.TimeZone); start = item.Start.HasValue ? TimeZoneInfo.ConvertTime(item.Start.Value, zone).DateTime : null; end = item.End.HasValue ? TimeZoneInfo.ConvertTime(item.End.Value, zone).DateTime : null; }
     Task SaveEvent() => Run(async () => { edit!.Country = eventPlace.Country; edit.State = eventPlace.State; edit.City = eventPlace.City; edit.LocalStart = start; edit.LocalEnd = end; await Api.Send<Ok>("admin/events", edit); await Refresh(); Success = "Event saved."; });
-    Task Moderate(Guid id, string action) => Run(async () => { await Api.Send<Ok>("admin/moderate", new ModerateInput(id, action)); await Refresh(); Success = action == "confirm-vegan" ? "Vegan status verified." : action == "remove-vegan-verification" ? "Vegan verification removed." : "Community record updated."; });
+    Task Moderate(Guid id, string action) => Run(async () => { await Api.Send<Ok>("admin/moderate", new ModerateInput(id, action)); await Refresh(); Success = action == "confirm-vegan" ? "Vegan status verified." : action == "remove-vegan-verification" ? "Vegan verification removed." : action == "dismiss" ? "Report dismissed." : "Community record updated."; });
     async Task RequestProfileChanges(Guid id) {
         if (Busy) return;
         reviewFeedbackMember = id;
