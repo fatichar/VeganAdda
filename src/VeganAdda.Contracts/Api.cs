@@ -36,6 +36,6 @@ public record Page<T>(List<T> Items, int Total, int PageNumber, int PageSize = 1
 [Flags]
 public enum ChangeArea
 {
-    Profiles = 1, Connections = 2, Messaging = 4, Notifications = 8, Events = 16,
-    All = Profiles | Connections | Messaging | Notifications | Events
+    Profiles = 1, Connections = 2, Messaging = 4, Notifications = 8, Events = 16, ReportDiscussions = 32,
+    All = Profiles | Connections | Messaging | Notifications | Events | ReportDiscussions
 }

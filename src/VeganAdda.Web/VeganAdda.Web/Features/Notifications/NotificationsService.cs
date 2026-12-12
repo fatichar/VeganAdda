@@ -1,12 +1,20 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VeganAdda.Contracts;
+using VeganAdda.Web.Data;
 using VeganAdda.Web.Features.Shared;
 
 namespace VeganAdda.Web.Features.Notifications;
 
 public sealed class NotificationsService(FeatureContext context) : FeatureService(context)
 {
+    private IQueryable<Notification> VisibleNotices(Account viewer)
+    {
+        var owned = db.Notifications.Where(n => n.UserId == viewer.Id);
+        return viewer.Admin ? owned : owned.Where(n => n.Kind != ReportNotification.Kind
+            || !n.Url.StartsWith(ReportNotification.AdminPathPrefix));
+    }
+
     public async Task<UnreadCounts> Unread()
     {
         var me = await User(allowIncomplete: true);
@@ -24,12 +32,12 @@ public sealed class NotificationsService(FeatureContext context) : FeatureServic
                                   ((relationship.A == me.Id && message.Id > relationship.ReadA) ||
                                    (relationship.B == me.Id && message.Id > relationship.ReadB))
                               select message.Id).CountAsync();
-        return new UnreadCounts(messages, await db.Notifications.CountAsync(n => n.UserId == me.Id && n.Kind != "message" && !n.Read), pending);
+        return new UnreadCounts(messages, await VisibleNotices(me).CountAsync(n => n.Kind != "message" && !n.Read), pending);
     }
     public async Task<Ok> NotificationAction(string method, string[] parts, JsonElement? body)
     {
         var me = await User();
-        var owned = db.Notifications.Where(n => n.UserId == me.Id);
+        var owned = VisibleNotices(me);
         if (method == "POST" && parts.Length == 2 && parts[1] == "read")
             await owned.Where(n => !n.Read).ExecuteUpdateAsync(s => s.SetProperty(n => n.Read, true));
         else if (method == "POST" && parts.Length == 3 && parts[2] == "read")
@@ -51,7 +59,7 @@ public sealed class NotificationsService(FeatureContext context) : FeatureServic
     public async Task<NotificationList> GetNotifications(int page = 1)
     {
         var notified = await User();
-                    var notifications = db.Notifications.Where(x => x.UserId == notified.Id && x.Kind != "message");
+                    var notifications = VisibleNotices(notified).Where(x => x.Kind != "message");
                     const int notificationPageSize = 20;
                     var notificationTotal = await notifications.CountAsync();
                     page = Math.Min(page, Math.Max(1, (notificationTotal + notificationPageSize - 1) / notificationPageSize));

@@ -15,7 +15,7 @@ public enum LifecycleEvent
     // Connections record only the member who acted, never the other member.
     ConnectionRequested, ConnectionAccepted, ConnectionDeclined, ConnectionCancelled, ConnectionRemoved,
     // Subject-scoped transitions (see RecordSubject).
-    ReportResolved, EventSubmitted, EventApproved, EventRejected, EventCreated, EventUpdated, EventPublished, EventUnpublished
+    ReportResolved, ReportReplied, EventSubmitted, EventApproved, EventRejected, EventCreated, EventUpdated, EventPublished, EventUnpublished
 }
 
 // Record committed transitions only. Never pass profile content, message content, report details,

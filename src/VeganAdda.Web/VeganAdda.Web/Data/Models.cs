@@ -246,6 +246,7 @@ public class Saved
 /// <summary>An in-app notification for a member.</summary>
 public class Notification
 {
+    public Guid? ReportId { get; set; }
     /// <summary>Notification identifier.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
     /// <summary>Recipient member identifier.</summary>
@@ -284,6 +285,16 @@ public class Report
     public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
     /// <summary>Time the report was resolved.</summary>
     public DateTimeOffset? ResolvedAt { get; set; }
+}
+public class ReportMessage
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ReportId { get; set; }
+    public Guid RequestId { get; set; }
+    public bool FromTeam { get; set; }
+    public Guid? AdminId { get; set; }
+    public string Message { get; set; } = "";
+    public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
 }
 /// <summary>Attribution of a new member to their referrer.</summary>
 public class Referral
@@ -372,6 +383,7 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
     public DbSet<Gathering> Events => Set<Gathering>();
     public DbSet<Attendance> Attendance => Set<Attendance>();
     public DbSet<Saved> Saved => Set<Saved>();
+    public DbSet<ReportMessage> ReportMessages => Set<ReportMessage>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<VerifiedProfilePhone> ProfilePhones => Set<VerifiedProfilePhone>();
@@ -427,6 +439,12 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         b.Entity<Saved>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Notification>().HasIndex(x => new { x.UserId, x.Created });
         b.Entity<Notification>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Notification>().HasOne<Report>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ReportMessage>().HasOne<Report>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ReportMessage>().HasOne<Account>().WithMany().HasForeignKey(x => x.AdminId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<ReportMessage>().HasIndex(x => new { x.ReportId, x.FromTeam, x.RequestId }).IsUnique();
+        b.Entity<ReportMessage>().HasIndex(x => new { x.ReportId, x.Created, x.Id });
+        b.Entity<Report>().HasIndex(x => new { x.ReporterId, x.Created, x.Id });
         b.Entity<Report>().HasOne<Account>().WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<Report>().HasOne<Account>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<ForumThread>().HasOne<Account>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Cascade);
@@ -476,6 +494,7 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
             """("IntroductionKeyId" IS NULL AND "EncryptedIntroduction" IS NULL) OR ("IntroductionKeyId" IS NOT NULL AND length("IntroductionKeyId") > 0 AND "EncryptedIntroduction" IS NOT NULL AND octet_length("EncryptedIntroduction") > 29)"""));
         b.Entity<ChatKeyRepair>().HasKey(x => x.KeyId);
         b.Entity<ChatKeyRepair>().Property(x => x.KeyId).HasMaxLength(32);
+        b.Entity<ReportMessage>().Property(x => x.Message).HasMaxLength(ReportReplyInput.MaxLength);
         b.Entity<Report>().Property(r => r.Details).HasMaxLength(1000).HasDefaultValue("");
         b.Entity<Profile>().Property(x => x.Gender).HasMaxLength(40).HasDefaultValue("");
         b.Entity<VerifiedProfilePhone>().HasKey(x => x.ProfileId);
