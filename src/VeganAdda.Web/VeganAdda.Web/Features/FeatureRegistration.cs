@@ -63,6 +63,7 @@ public static class FeatureRegistration
         services.AddScoped<MessagingService>();
         services.AddScoped<EventsService>();
         services.AddScoped<ModerationService>();
+        services.AddScoped<ReportDiscussionService>();
         services.AddScoped<ProfileReminderService>();
         services.AddScoped<NotificationsService>();
         services.AddScoped<ReferralsService>();

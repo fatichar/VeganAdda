@@ -79,6 +79,9 @@ public sealed class PrerenderedReads
 // GET paths shared by the browser transport and the prerender adapter, so recorded reads match.
 public static class ReadRoutes
 {
+    public static string MyReports(int page) => $"reports?page={page}";
+    public static string ReportDiscussion(Guid id, bool asAdmin) => asAdmin ? $"admin/reports/{id}" : $"reports/{id}";
+
     public const string Profile = "profile";
     public const string Phone = "profile/phone";
     public const string Verification = "verification";

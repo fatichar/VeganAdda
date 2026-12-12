@@ -16,7 +16,15 @@ public static class ModerationEndpoints
         api.MapPost("/admin/profile-feedback", (HttpContext ctx, ModerationService service) => Json(service.RequestProfileChanges(Body<ProfileFeedbackInput>(ctx)))).WithName("Moderation_RequestProfileChanges").RequireAuthorization();
         api.MapPost("/moderation/profile-review", (HttpContext ctx, ModerationService service) => Json(service.ReviewProfile(Body<VeganVerificationInput>(ctx), moderator: true))).WithName("Moderation_Post_4").RequireAuthorization();
         api.MapPost("/admin/moderate", (HttpContext ctx, ModerationService service) => Json(service.Moderate(Body<ModerateInput>(ctx)))).WithName("Moderation_Post_5").RequireAuthorization();
-        api.MapPost("/admin/reports/{id:guid}/reply", (Guid id, HttpContext ctx, ModerationService service) => Json(service.ReplyToReport(id, Body<ReportReplyInput>(ctx))))
+        api.MapGet("/reports", (HttpContext ctx, ReportDiscussionService service) => Json(service.MyReports(Page(ctx))))
+            .WithName("Moderation_MyReports").RequireAuthorization();
+        api.MapGet("/reports/{id:guid}", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.Get(id, Page(ctx), asAdmin: false)))
+            .WithName("Moderation_GetMyReport").RequireAuthorization();
+        api.MapGet("/admin/reports/{id:guid}", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.Get(id, Page(ctx), asAdmin: true)))
+            .WithName("Moderation_GetAdminReport").RequireAuthorization();
+        api.MapPost("/reports/{id:guid}/reply", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.Reply(id, Body<ReportReplyInput>(ctx), asAdmin: false)))
+            .WithName("Moderation_ReplyAsReporter").RequireAuthorization();
+        api.MapPost("/admin/reports/{id:guid}/reply", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.Reply(id, Body<ReportReplyInput>(ctx), asAdmin: true)))
             .WithName("Moderation_ReplyToReport").RequireAuthorization();
         api.MapPost("/admin/profile-reminders", async (HttpContext ctx, ProfileReminderService service) =>
         {

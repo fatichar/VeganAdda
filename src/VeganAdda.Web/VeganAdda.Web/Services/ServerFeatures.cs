@@ -45,7 +45,12 @@ public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads
     public Task<EventBatchResult> PublishBatch(EventBatchInput input)
         => Call<EventsService, EventBatchResult>(service => service.PublishBatch(input));
     public Task<StatsReport> GetStats(int days) => Read(ReadRoutes.Stats(days), () => Call<StatsService, StatsReport>(service => service.GetStats(days)));
-    public Task<Ok> ReplyToReport(Guid id, ReportReplyInput input) => Call<ModerationService, Ok>(service => service.ReplyToReport(id, input));
+    public Task<Page<ReportSummary>> MyReports(int page)
+        => Read(ReadRoutes.MyReports(page), () => Call<ReportDiscussionService, Page<ReportSummary>>(service => service.MyReports(page)));
+    public Task<ReportDiscussion> GetReportDiscussion(Guid id, int page, bool asAdmin)
+        => Read($"{ReadRoutes.ReportDiscussion(id, asAdmin)}?page={page}", () => Call<ReportDiscussionService, ReportDiscussion>(service => service.Get(id, page, asAdmin)));
+    public Task<Ok> ReplyToReport(Guid id, ReportReplyInput input, bool asAdmin)
+        => Call<ReportDiscussionService, Ok>(service => service.Reply(id, input, asAdmin));
     public Task<Ok> RequestProfileChanges(ProfileFeedbackInput input) => Call<ModerationService, Ok>(service => service.RequestProfileChanges(input));
     public Task<Ok> DeleteMemberProfile(Guid id, DeleteInput input) => Call<ProfilesService, Ok>(service => service.DeleteMemberProfile(id, input));
     public Task<ProfileReminderReceipt> QueueProfileReminders(ProfileReminderInput input)

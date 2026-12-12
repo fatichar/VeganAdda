@@ -504,6 +504,9 @@ namespace VeganAdda.Web.Data.Migrations
                     b.Property<bool>("Read")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("ReportId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Text")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -518,6 +521,8 @@ namespace VeganAdda.Web.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReportId");
 
                     b.HasIndex("UserId", "Created");
 
@@ -904,11 +909,49 @@ namespace VeganAdda.Web.Data.Migrations
 
                     b.HasIndex("ForumThreadId");
 
-                    b.HasIndex("ReporterId");
-
                     b.HasIndex("SubjectId");
 
+                    b.HasIndex("ReporterId", "Created", "Id");
+
                     b.ToTable("Reports");
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ReportMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AdminId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("FromTeam")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdminId");
+
+                    b.HasIndex("ReportId", "Created", "Id");
+
+                    b.HasIndex("ReportId", "FromTeam", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("ReportMessages");
                 });
 
             modelBuilder.Entity("VeganAdda.Web.Data.Saved", b =>
@@ -1178,6 +1221,11 @@ namespace VeganAdda.Web.Data.Migrations
 
             modelBuilder.Entity("VeganAdda.Web.Data.Notification", b =>
                 {
+                    b.HasOne("VeganAdda.Web.Data.Report", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("VeganAdda.Web.Data.Account", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -1276,6 +1324,20 @@ namespace VeganAdda.Web.Data.Migrations
                         .WithMany()
                         .HasForeignKey("SubjectId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("VeganAdda.Web.Data.ReportMessage", b =>
+                {
+                    b.HasOne("VeganAdda.Web.Data.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AdminId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("VeganAdda.Web.Data.Report", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("VeganAdda.Web.Data.Saved", b =>

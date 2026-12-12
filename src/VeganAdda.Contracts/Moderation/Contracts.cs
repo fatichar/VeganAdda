@@ -20,7 +20,10 @@ public static class AdminMemberSort
 public record ModerationData(List<ProfileReview> Profiles, List<EventReview> Events, int ProfilesTotal = 0, int EventsTotal = 0, int PageNumber = 1, int PageSize = 20);
 public record ForumReportTarget(Guid DiscussionId, bool IsReply, string? Body, string[]? Images = null);
 public record ReportView(Guid Id, string Reporter, Guid SubjectId, string Subject, string Reason, bool Resolved, DateTimeOffset Created,
-    string Details = "", string? Screenshot = null, ForumReportTarget? ForumTarget = null, bool CanReply = false);
+    string Details = "", string? Screenshot = null, ForumReportTarget? ForumTarget = null);
+public record ReportSummary(Guid Id, string Reason, bool Resolved, DateTimeOffset Created);
+public record ReportMessageView(Guid Id, bool FromTeam, string Message, DateTimeOffset Created);
+public record ReportDiscussion(ReportSummary Report, Page<ReportMessageView> Messages, bool CanReply, string? Reporter = null);
 public record ReportReplyInput(Guid RequestId, string Message)
 {
     public const int MaxLength = 1000;
@@ -35,7 +38,9 @@ public record VeganVerificationInput(Guid Id, bool Confirm, string? Note = null,
 public record ProfileFeedbackInput(Guid Id, string Note);
 public interface IModerationApi
 {
-    Task<Ok> ReplyToReport(Guid id, ReportReplyInput input);
+    Task<Page<ReportSummary>> MyReports(int page);
+    Task<ReportDiscussion> GetReportDiscussion(Guid id, int page, bool asAdmin);
+    Task<Ok> ReplyToReport(Guid id, ReportReplyInput input, bool asAdmin);
     Task<Ok> RequestProfileChanges(ProfileFeedbackInput input);
     Task<Ok> DeleteMemberProfile(Guid id, DeleteInput input);
     Task<ProfileReminderReceipt> QueueProfileReminders(ProfileReminderInput input);

@@ -1,0 +1,150 @@
+@page "/settings/reports"
+@page "/settings/reports/{ReportId:guid}"
+@page "/admin/reports/{AdminReportId:guid}"
+@inherits Screen
+@inject IModerationApi Moderation
+
+<PageTitle>@(ThreadId.HasValue ? "Report conversation" : "My reports") · VeganAdda</PageTitle>
+<div class="narrow">
+    <p><a href="@(AsAdmin ? "/admin" : ThreadId.HasValue ? "/settings/reports" : "/settings")">
+        @(AsAdmin ? "Back to administration" : ThreadId.HasValue ? "Back to my reports" : "Back to settings")
+    </a></p>
+    <h1>@(ThreadId.HasValue ? "Report conversation" : "My reports")</h1>
+    <Feedback Error="@Error" Success="@Success" />
+    @if (Session?.Id == null)
+    {
+        <Empty Icon="lock" Title="Sign in to view reports" Text="Report conversations are private.">
+            <a class="button" href="@($"/signin?returnUrl={E(Current)}")">Sign in</a>
+        </Empty>
+    }
+    else if (Busy && reports == null && discussion == null)
+    {
+        <p class="loading" role="status">Loading reports…</p>
+    }
+    else if (reports != null)
+    {
+        @if (reports.Items.Count == 0)
+        {
+            <Empty Icon="shield" Title="No reports yet" Text="Reports you submit will appear here." />
+        }
+        @foreach (var report in reports.Items)
+        {
+            <article class="card" @key="report.Id">
+                <h2><a href="/settings/reports/@report.Id">@report.Reason</a></h2>
+                <p>@(report.Resolved ? "Reviewed" : "Needs review") · @Date(report.Created)</p>
+            </article>
+        }
+        <Pagination PageNumber="@reports.PageNumber" PageSize="@reports.PageSize" Total="@reports.Total" Busy="@Busy" PageChanged="SetPage" />
+    }
+    else if (discussion != null)
+    {
+        <article class="card">
+            <div class="section-heading">
+                <h2>@discussion.Report.Reason</h2>
+                <span class="badge">@(discussion.Report.Resolved ? "Reviewed" : "Needs review")</span>
+            </div>
+            <p>Submitted @Date(discussion.Report.Created)</p>
+            @if (AsAdmin) { <p>Reporter <strong>@discussion.Reporter</strong></p> }
+            <section class="report-messages" aria-label="Conversation">
+                @if (discussion.Messages.Items.Count == 0) { <p class="muted">No replies yet.</p> }
+                @foreach (var entry in discussion.Messages.Items)
+                {
+                    <article class="report-message" @key="entry.Id">
+                        <div><strong>@(entry.FromTeam ? "Community team" : AsAdmin ? "Reporter" : "You")</strong>
+                            <small class="muted">@Date(entry.Created)</small></div>
+                        <p>@entry.Message</p>
+                    </article>
+                }
+            </section>
+            <Pagination PageNumber="@discussion.Messages.PageNumber" PageSize="@discussion.Messages.PageSize"
+                        Total="@discussion.Messages.Total" Busy="@Busy" PageChanged="SetPage" />
+            @if (discussion.CanReply)
+            {
+                <form class="report-reply" @onsubmit="Send" @onsubmit:preventDefault>
+                    <label for="report-message">@(AsAdmin ? "Reply as Community team" : "Reply to the community team")</label>
+                    <textarea id="report-message" rows="3" required maxlength="@ReportReplyInput.MaxLength"
+                              disabled="@(Busy || sending || !RendererInfo.IsInteractive)" @bind="message" @bind:event="oninput"></textarea>
+                    <div class="actions">
+                        <button disabled="@(Busy || sending || string.IsNullOrWhiteSpace(message) || !RendererInfo.IsInteractive)">
+                            @(sending ? "Sending…" : "Send reply")
+                        </button>
+                    </div>
+                    <Feedback Error="@sendError" />
+                </form>
+            }
+            else { <p class="muted">Replies are unavailable for this reporter.</p> }
+        </article>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid? ReportId { get; set; }
+    [Parameter] public Guid? AdminReportId { get; set; }
+
+    Guid? ThreadId => AdminReportId ?? ReportId;
+    bool AsAdmin => AdminReportId.HasValue;
+    Page<ReportSummary>? reports;
+    ReportDiscussion? discussion;
+    int page = 1;
+    bool sending;
+    string message = "", sendError = "";
+    ReportReplyInput? pending;
+
+    protected override ChangeArea ChangeInterests => ChangeArea.Notifications;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        page = 1;
+        reports = null;
+        discussion = null;
+        pending = null;
+        message = sendError = Success = "";
+        if (Session?.Id != null) await Run(Refresh);
+    }
+
+    protected override async Task Refresh()
+    {
+        var id = ThreadId;
+        var asAdmin = AsAdmin;
+        if (id.HasValue)
+        {
+            var result = await Moderation.GetReportDiscussion(id.Value, page, asAdmin);
+            if (id == ThreadId && asAdmin == AsAdmin) discussion = result;
+        }
+        else
+        {
+            var result = await Moderation.MyReports(page);
+            if (!ThreadId.HasValue) reports = result;
+        }
+    }
+
+    Task SetPage(int value)
+    {
+        page = value;
+        return Run(Refresh);
+    }
+
+    async Task Send()
+    {
+        if (Busy || sending || ThreadId is not { } id || string.IsNullOrWhiteSpace(message)) return;
+
+        var text = message.Trim();
+        if (pending?.Message != text) pending = new(Guid.NewGuid(), text);
+        sending = true;
+        sendError = Success = "";
+        try
+        {
+            await Moderation.ReplyToReport(id, pending, AsAdmin);
+            if (ThreadId != id) return;
+            message = "";
+            pending = null;
+            Success = "Reply sent.";
+            page = 1;
+            await Run(Refresh);
+        }
+        catch (ApiException ex) { sendError = ex.Message; }
+        catch (HttpRequestException) { sendError = "We couldn’t reach VeganAdda. Try sending the reply again."; }
+        catch (TaskCanceledException) { sendError = pending == null ? "Reply sent. Refresh to see it in the conversation." : "VeganAdda didn’t confirm the reply. Try sending the same message again."; }
+        finally { sending = false; }
+    }
+}

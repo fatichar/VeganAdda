@@ -104,6 +104,10 @@ public sealed class ProfilesService(FeatureContext context, ProfileVisibility vi
         await db.Saved.Where(s => s.TargetId == id && s.Kind == "person").ExecuteDeleteAsync(cancellationToken);
         await db.Events.Where(e => e.ContactId == id && e.ContactPhone != null)
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.ContactPhone, (string?)null), cancellationToken);
+        // Keep historical reports while removing the deleted reporter's conversations.
+        var reports = db.Reports.Where(r => r.ReporterId == id);
+        await db.ReportMessages.Where(m => reports.Any(r => r.Id == m.ReportId)).ExecuteDeleteAsync(cancellationToken);
+        await db.Notifications.Where(n => reports.Any(r => r.Id == n.ReportId)).ExecuteDeleteAsync(cancellationToken);
         // Cascade removes all conversations and both participants' messages in those conversations.
         if (await target.Where(a => !a.Admin).ExecuteDeleteAsync(cancellationToken) == 0)
         {

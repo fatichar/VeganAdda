@@ -213,37 +213,30 @@ else {
                         <blockquote class="reported-forum-content">@(target.Body is { } reported ? ForumFormat.ToPlain(reported) : "This post has been deleted.")</blockquote>
                         <ForumImages Images="target.Images ?? []" />
                     }
-                    @if (report.CanReply)
-                    {
-                        <ReportReply ReportId="@report.Id" Reporter="@report.Reporter" />
-                    }
-                    else
-                    {
-                        <p class="small muted">Replies are unavailable for this reporter.</p>
-                    }
-                    @if (!report.Resolved)
-                    {
-                        <div class="actions">
-                            <button class="secondary" disabled="@Busy" @onclick='() => Moderate(report.Id, "resolve")'>Mark reviewed</button>
-                            @if (report.ForumTarget?.Body is not null)
-                            {
-                                @if (pendingForumRemoval == report.Id)
-                                {
-                                    <button class="secondary" @onclick="() => pendingForumRemoval = null">Cancel</button>
-                                    <button class="danger-button" disabled="@Busy" @onclick='() => Moderate(report.Id, "remove-forum-post")'>Confirm deletion and resolve report</button>
-                                }
-                                else
-                                {
-                                    <button class="danger-button" disabled="@Busy" @onclick="() => pendingForumRemoval = report.Id">Delete reported @(report.ForumTarget.IsReply ? "reply" : "discussion and its replies")</button>
-                                }
-                            }
-                            @if (report.SubjectId != Guid.Empty)
-                            {
-                                <button class="danger-button" disabled="@Busy" @onclick='() => Moderate(report.SubjectId, "suspend")'>Suspend reported member</button>
-                            }
-                        </div>
-                    }
                 </details>
+                <p><a href="/admin/reports/@report.Id">Open report conversation</a></p>
+                @if (!report.Resolved)
+                {
+                    <div class="actions">
+                        <button class="secondary" disabled="@Busy" @onclick='() => Moderate(report.Id, "resolve")'>Mark reviewed</button>
+                        @if (report.ForumTarget?.Body is not null)
+                        {
+                            @if (pendingForumRemoval == report.Id)
+                            {
+                                <button class="secondary" @onclick="() => pendingForumRemoval = null">Cancel</button>
+                                <button class="danger-button" disabled="@Busy" @onclick='() => Moderate(report.Id, "remove-forum-post")'>Confirm deletion and resolve report</button>
+                            }
+                            else
+                            {
+                                <button class="danger-button" disabled="@Busy" @onclick="() => pendingForumRemoval = report.Id">Delete reported @(report.ForumTarget.IsReply ? "reply" : "discussion and its replies")</button>
+                            }
+                        }
+                        @if (report.SubjectId != Guid.Empty)
+                        {
+                            <button class="danger-button" disabled="@Busy" @onclick='() => Moderate(report.SubjectId, "suspend")'>Suspend reported member</button>
+                        }
+                    </div>
+                }
             </article>
         }
         <Pagination PageNumber="@reportsPage" PageSize="@pageSize" Total="@data.ReportsTotal" Busy="@Busy" PageChanged="SetPage" />

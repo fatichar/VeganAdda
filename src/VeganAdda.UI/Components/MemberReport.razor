@@ -4,6 +4,7 @@
 <details class="member-report">
     <summary>Report this member</summary>
     <Feedback Error="@Error" Success="@Success" />
+    @if (Success != "") { <p><a href="/settings/reports">Open my reports</a></p> }
     <fieldset class="report-fields" disabled="@(Busy || !RendererInfo.IsInteractive)">
     <label for="report-reason">Reason</label>
     <select id="report-reason" @bind="reason">

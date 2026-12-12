@@ -26,14 +26,16 @@
         <div class="notification-list">
             @foreach (var n in items.Items)
             {
+                var reportReply = n.Kind == "report-reply";
+                var label = reportReply ? $"Report update, {Date(n.Created)}" : n.Text;
                 <article class="notification card @(n.Read ? "" : "unread")" @key="n.Id">
-                    <label class="notification-select"><input type="checkbox" aria-label="@($"Select notification: {n.Text}")" checked="@selected.Contains(n.Id)" @onchange="e => Select(n.Id, e)" disabled="@Busy" /></label>
+                    <label class="notification-select"><input type="checkbox" aria-label="@($"Select notification: {label}")" checked="@selected.Contains(n.Id)" @onchange="e => Select(n.Id, e)" disabled="@Busy" /></label>
                     <a class="notification-content" href="@n.Url" @onclick="() => Open(n)" @onclick:preventDefault>
                         <span class="notice-symbol"><Icon Name="@(n.Kind switch { "admin-appointed" => "admin_panel_settings", "admin-revoked" => "person_off", "declined" => "person_remove", "report-reply" => "shield", _ => "person_add" })" /></span>
-                        <div><strong class="@(n.Kind == "report-reply" ? "report-reply-text" : null)">@n.Text</strong><small>@Date(n.Created)</small></div>
+                        <div><strong>@n.Text</strong><small>@Date(n.Created)</small></div>
                         @if (n.Url != "/notifications") { <Icon Name="arrow_forward" /> }
                     </a>
-                    <button class="icon-button danger" aria-label="@($"Delete notification: {n.Text}")" disabled="@Busy" @onclick="() => Delete([n.Id])"><Icon Name="delete" /></button>
+                    <button class="icon-button danger" aria-label="@($"Delete notification: {label}")" disabled="@Busy" @onclick="() => Delete([n.Id])"><Icon Name="delete" /></button>
                 </article>
             }
         </div>
