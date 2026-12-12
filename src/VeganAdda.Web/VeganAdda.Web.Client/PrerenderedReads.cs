@@ -80,7 +80,8 @@ public sealed class PrerenderedReads
 public static class ReadRoutes
 {
     public static string MyReports(int page) => $"reports?page={page}";
-    public static string ReportDiscussion(Guid id, bool asAdmin) => asAdmin ? $"admin/reports/{id}" : $"reports/{id}";
+    public static string ReportPath(Guid id, bool asAdmin) => asAdmin ? $"admin/reports/{id}" : $"reports/{id}";
+    public static string ReportDiscussion(Guid id, int page, bool asAdmin) => $"{ReportPath(id, asAdmin)}?page={page}";
 
     public const string Profile = "profile";
     public const string Phone = "profile/phone";

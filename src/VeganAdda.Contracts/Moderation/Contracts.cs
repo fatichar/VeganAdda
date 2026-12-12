@@ -24,6 +24,12 @@ public record ReportView(Guid Id, string Reporter, Guid SubjectId, string Subjec
 public record ReportSummary(Guid Id, string Reason, bool Resolved, DateTimeOffset Created);
 public record ReportMessageView(Guid Id, bool FromTeam, string Message, DateTimeOffset Created);
 public record ReportDiscussion(ReportSummary Report, Page<ReportMessageView> Messages, bool CanReply, string? Reporter = null);
+public record ReportReadInput(DateTimeOffset SeenThrough);
+public static class ReportNotification
+{
+    public const string Kind = "report-reply";
+    public const string AdminPathPrefix = "/admin/reports/";
+}
 public record ReportReplyInput(Guid RequestId, string Message)
 {
     public const int MaxLength = 1000;
@@ -40,6 +46,7 @@ public interface IModerationApi
 {
     Task<Page<ReportSummary>> MyReports(int page);
     Task<ReportDiscussion> GetReportDiscussion(Guid id, int page, bool asAdmin);
+    Task<Ok> MarkReportRead(Guid id, ReportReadInput input, bool asAdmin);
     Task<Ok> ReplyToReport(Guid id, ReportReplyInput input, bool asAdmin);
     Task<Ok> RequestProfileChanges(ProfileFeedbackInput input);
     Task<Ok> DeleteMemberProfile(Guid id, DeleteInput input);

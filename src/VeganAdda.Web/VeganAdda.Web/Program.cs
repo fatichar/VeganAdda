@@ -127,6 +127,10 @@ builder.Services.AddRateLimiter(o =>
                 _ => new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
         if (!ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/auth") && !ctx.Request.Path.StartsWithSegments("/hubs"))
             return RateLimitPartition.GetNoLimiter("static-and-pages");
+        if (HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.StartsWithSegments("/api/reports")
+            && ctx.Request.Path.Value!.EndsWith("/reply", StringComparison.OrdinalIgnoreCase))
+            return RateLimitPartition.GetFixedWindowLimiter((member ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous") + ":report-reply",
+                _ => new() { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
         var sensitive = HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method) || HttpMethods.IsDelete(ctx.Request.Method);
         var message = sensitive && ctx.Request.Path.Value?.EndsWith("/messages", StringComparison.Ordinal) == true;
         var transport = ctx.Request.Path.StartsWithSegments("/hubs");

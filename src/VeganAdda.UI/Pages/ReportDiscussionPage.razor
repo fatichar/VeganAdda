@@ -90,7 +90,7 @@
     string message = "", sendError = "";
     ReportReplyInput? pending;
 
-    protected override ChangeArea ChangeInterests => ChangeArea.Notifications;
+    protected override ChangeArea ChangeInterests => ChangeArea.ReportDiscussions;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -109,7 +109,10 @@
         if (id.HasValue)
         {
             var result = await Moderation.GetReportDiscussion(id.Value, page, asAdmin);
-            if (id == ThreadId && asAdmin == AsAdmin) discussion = result;
+            if (id != ThreadId || asAdmin != AsAdmin) return;
+            discussion = result;
+            if (RendererInfo.IsInteractive && result.Messages.PageNumber == 1 && result.Messages.Items.LastOrDefault() is { } latest)
+                await Moderation.MarkReportRead(id.Value, new(latest.Created), asAdmin);
         }
         else
         {

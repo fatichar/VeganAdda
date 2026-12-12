@@ -9,6 +9,7 @@ namespace VeganAdda.Web.Features.Moderation;
 public sealed class ReportDiscussionService(FeatureContext context, LifecycleEvents lifecycle) : FeatureService(context)
 {
     private const int PageSize = 20;
+    private const int ReporterReplyLimit = 200;
 
     public async Task<Page<ReportSummary>> MyReports(int page)
     {
@@ -40,6 +41,26 @@ public sealed class ReportDiscussionService(FeatureContext context, LifecycleEve
             new(rows, total, page, PageSize), reporter is { Suspended: false }, asAdmin ? reporterName : null);
     }
 
+    public async Task<Ok> MarkRead(Guid id, ReportReadInput input, bool asAdmin)
+    {
+        var actor = await User(admin: asAdmin);
+        var report = await FindReport(id, actor.Id, asAdmin);
+        if (report.ReporterId is not { } reporterId) return new Ok();
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await UserLock(reporterId);
+        var url = NoticeUrl(id, asAdmin);
+        var seenThrough = input.SeenThrough.ToUniversalTime();
+        var marked = await db.Notifications
+            .Where(n => n.UserId == actor.Id && n.ReportId == id && n.Kind == ReportNotification.Kind
+                && n.Url == url && !n.Read
+                && !db.ReportMessages.Any(m => m.ReportId == id && m.Created > seenThrough))
+            .ExecuteUpdateAsync(set => set.SetProperty(n => n.Read, true));
+        await tx.CommitAsync();
+        if (marked > 0) await changes.Changed(ChangeArea.Notifications, actor.Id);
+        return new Ok();
+    }
+
     public async Task<Ok> Reply(Guid id, ReportReplyInput input, bool asAdmin)
     {
         var actor = await User(admin: asAdmin);
@@ -66,31 +87,43 @@ public sealed class ReportDiscussionService(FeatureContext context, LifecycleEve
         if (!await db.Accounts.AnyAsync(a => a.Id == reporterId && !a.Suspended))
             throw ReporterUnavailable();
 
+        if (!asAdmin && await db.ReportMessages.Where(m => m.ReportId == id && !m.FromTeam)
+            .CountAsync() >= ReporterReplyLimit)
+            throw new ApiException(409, "This report has reached its reply limit.");
+
         db.ReportMessages.Add(new()
         {
             ReportId = id, RequestId = input.RequestId, FromTeam = asAdmin,
             AdminId = asAdmin ? actor.Id : null, Message = message
         });
-        var recipients = asAdmin ? [reporterId] :
-            await db.Accounts.Where(a => a.Admin && !a.Suspended).Select(a => a.Id).ToArrayAsync();
-        var url = asAdmin ? $"/settings/reports/{id}" : $"/admin/reports/{id}";
+        var otherAdmins = await db.Accounts.Where(a => a.Admin && !a.Suspended && a.Id != actor.Id)
+            .Select(a => a.Id).ToArrayAsync();
+        Guid[] recipients = asAdmin ? (reporterId == actor.Id ? [] : [reporterId]) : otherAdmins;
+        var url = NoticeUrl(id, asAdmin: !asAdmin);
+        var pending = await db.Notifications.Where(n => n.ReportId == id && n.Kind == ReportNotification.Kind
+                && n.Url == url && !n.Read && recipients.Contains(n.UserId))
+            .Select(n => n.UserId).ToListAsync();
         var notice = asAdmin ? $"Community team replied to your report ({report.Reason})."
             : $"A reporter replied to a report ({report.Reason}).";
-        db.Notifications.AddRange(recipients.Select(recipient => new Notification
+        db.Notifications.AddRange(recipients.Except(pending).Select(recipient => new Notification
         {
-            UserId = recipient, ReportId = id, Kind = "report-reply", Text = notice, Url = url
+            UserId = recipient, ReportId = id, Kind = ReportNotification.Kind, Text = notice, Url = url
         }));
         await db.SaveChangesAsync();
         await tx.CommitAsync();
 
         if (asAdmin) lifecycle.RecordSubject(LifecycleEvent.ReportReplied, "report", id, actor.Id);
-        await changes.Changed(ChangeArea.Notifications, recipients);
+        await changes.Changed(ChangeArea.ReportDiscussions, [.. otherAdmins.Append(reporterId).Distinct()]);
+        if (recipients.Length > 0) await changes.Changed(ChangeArea.Notifications, recipients);
         return new Ok();
     }
 
     private async Task<Report> FindReport(Guid id, Guid actor, bool asAdmin) =>
         await db.Reports.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id && (asAdmin || r.ReporterId == actor))
         ?? throw Missing();
+
+    private static string NoticeUrl(Guid id, bool asAdmin) =>
+        asAdmin ? ReportNotification.AdminPathPrefix + id : $"/settings/reports/{id}";
 
     private static ApiException ReporterUnavailable() => new(409, "The reporter’s account is unavailable.");
 }

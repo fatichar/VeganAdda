@@ -22,6 +22,10 @@ public static class ModerationEndpoints
             .WithName("Moderation_GetMyReport").RequireAuthorization();
         api.MapGet("/admin/reports/{id:guid}", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.Get(id, Page(ctx), asAdmin: true)))
             .WithName("Moderation_GetAdminReport").RequireAuthorization();
+        api.MapPost("/reports/{id:guid}/read", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.MarkRead(id, Body<ReportReadInput>(ctx), asAdmin: false)))
+            .WithName("Moderation_ReadMyReport").RequireAuthorization();
+        api.MapPost("/admin/reports/{id:guid}/read", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.MarkRead(id, Body<ReportReadInput>(ctx), asAdmin: true)))
+            .WithName("Moderation_ReadAdminReport").RequireAuthorization();
         api.MapPost("/reports/{id:guid}/reply", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.Reply(id, Body<ReportReplyInput>(ctx), asAdmin: false)))
             .WithName("Moderation_ReplyAsReporter").RequireAuthorization();
         api.MapPost("/admin/reports/{id:guid}/reply", (Guid id, HttpContext ctx, ReportDiscussionService service) => Json(service.Reply(id, Body<ReportReplyInput>(ctx), asAdmin: true)))

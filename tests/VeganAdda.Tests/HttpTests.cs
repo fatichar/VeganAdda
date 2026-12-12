@@ -267,6 +267,89 @@ public class HttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Report_alerts_coalesce_until_read_and_follow_the_viewers_access()
+    {
+        var reporter = await f.Member(admin: true);
+        var reviewer = await f.Member(admin: true);
+        var report = new VeganAdda.Web.Data.Report { ReporterId = reporter, Reason = "Spam" };
+        await using (var db = f.Db())
+        {
+            db.Reports.Add(report);
+            await db.SaveChangesAsync();
+        }
+        using var reporterClient = Client(reporter);
+        using var admin = Client(reviewer);
+        var memberPath = $"/api/reports/{report.Id}";
+        var adminPath = $"/api/admin/reports/{report.Id}";
+        var adminUrl = $"/admin/reports/{report.Id}";
+        var reporterUrl = $"/settings/reports/{report.Id}";
+        async Task<List<Notice>> Alerts(HttpClient client, string url) =>
+            (await client.GetFromJsonAsync<NotificationList>("/api/notifications", Wire.Json))!.Items
+                .Where(n => n.Url == url).ToList();
+        async Task<DateTimeOffset> Latest(HttpClient client, string path) =>
+            (await client.GetFromJsonAsync<ReportDiscussion>(path, Wire.Json))!.Messages.Items.Last().Created;
+        static ReportReplyInput Reply(string text) => new(Guid.NewGuid(), text);
+
+        await Post(reporterClient, memberPath + "/reply", Reply("First follow-up."));
+        var first = await Latest(admin, adminPath);
+        var alert = Assert.Single(await Alerts(admin, adminUrl));
+        await Post(reporterClient, memberPath + "/reply", Reply("Another detail."));
+        Assert.Equal(alert.Id, Assert.Single(await Alerts(admin, adminUrl)).Id);
+        Assert.Empty(await Alerts(reporterClient, adminUrl));
+        await Post(admin, adminPath + "/read", new ReportReadInput(first));
+        Assert.False(Assert.Single(await Alerts(admin, adminUrl)).Read);
+
+        await Post(admin, adminPath + "/read", new ReportReadInput(await Latest(admin, adminPath)));
+        Assert.True(Assert.Single(await Alerts(admin, adminUrl)).Read);
+        await Post(reporterClient, memberPath + "/reply", Reply("New detail after reading."));
+        var adminAlerts = await Alerts(admin, adminUrl);
+        Assert.Equal(2, adminAlerts.Count);
+        Assert.Single(adminAlerts, n => !n.Read);
+
+        await Post(admin, adminPath + "/reply", Reply("Thanks for sending this."));
+        await Post(admin, adminPath + "/reply", Reply("We will look into it."));
+        Assert.False(Assert.Single(await Alerts(reporterClient, reporterUrl)).Read);
+        await Post(reporterClient, memberPath + "/read", new ReportReadInput(await Latest(reporterClient, memberPath)));
+        Assert.True(Assert.Single(await Alerts(reporterClient, reporterUrl)).Read);
+
+        await Post(reporterClient, "/api/admin/moderate", new ModerateInput(reviewer, "revoke-admin"));
+        Assert.Empty(await Alerts(admin, adminUrl));
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(adminPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAllowFailure(admin, $"/api/notifications/{alert.Id}/read", new { })).StatusCode);
+
+        await Post(reporterClient, memberPath + "/reply", Reply("Fourth follow-up."));
+        await Post(reporterClient, memberPath + "/reply", Reply("Fifth follow-up."));
+        Assert.Equal(HttpStatusCode.TooManyRequests,
+            (await PostAllowFailure(reporterClient, memberPath + "/reply", Reply("Send too quickly."))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reporter_reply_cap_still_allows_retries_and_team_replies()
+    {
+        var reporter = await f.Member();
+        var reviewer = await f.Member(admin: true);
+        var report = new VeganAdda.Web.Data.Report { ReporterId = reporter, Reason = "Other" };
+        var first = new ReportReplyInput(Guid.NewGuid(), "Original reply.");
+        await using (var db = f.Db())
+        {
+            db.Reports.Add(report);
+            db.ReportMessages.Add(new() { ReportId = report.Id, RequestId = first.RequestId, Message = first.Message });
+            db.ReportMessages.AddRange(Enumerable.Range(1, 199).Select(_ => new VeganAdda.Web.Data.ReportMessage
+            {
+                ReportId = report.Id, RequestId = Guid.NewGuid(), Message = "Prior reply."
+            }));
+            await db.SaveChangesAsync();
+        }
+        using var reporterClient = Client(reporter);
+        using var admin = Client(reviewer);
+        var replyPath = $"/api/reports/{report.Id}/reply";
+        await Post(reporterClient, replyPath, first);
+        Assert.Equal(HttpStatusCode.Conflict, (await PostAllowFailure(reporterClient, replyPath,
+            new ReportReplyInput(Guid.NewGuid(), "Beyond the cap."))).StatusCode);
+        await Post(admin, $"/api/admin/reports/{report.Id}/reply", new ReportReplyInput(Guid.NewGuid(), "Team follow-up."));
+    }
+
+    [Fact]
     public async Task Browsers_can_report_start_up_problems_without_a_session_and_only_known_values_are_logged()
     {
         using var client = Client();
