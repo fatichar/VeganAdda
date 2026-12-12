@@ -20,7 +20,11 @@ public static class AdminMemberSort
 public record ModerationData(List<ProfileReview> Profiles, List<EventReview> Events, int ProfilesTotal = 0, int EventsTotal = 0, int PageNumber = 1, int PageSize = 20);
 public record ForumReportTarget(Guid DiscussionId, bool IsReply, string? Body, string[]? Images = null);
 public record ReportView(Guid Id, string Reporter, Guid SubjectId, string Subject, string Reason, bool Resolved, DateTimeOffset Created,
-    string Details = "", string? Screenshot = null, ForumReportTarget? ForumTarget = null);
+    string Details = "", string? Screenshot = null, ForumReportTarget? ForumTarget = null, bool CanReply = false);
+public record ReportReplyInput(Guid RequestId, string Message)
+{
+    public const int MaxLength = 1000;
+}
 public record AdminData(List<EventInput> Events, List<ReportView> Reports, List<AdminPerson> People, List<ProfileReview> Profiles, int EventsTotal = 0, int ReportsTotal = 0, int MembersTotal = 0, int ProfilesTotal = 0, int PageNumber = 1, int PageSize = 20, bool CanSendProfileReminders = false);
 public record AdminPerson(Guid Id, string Name, bool Suspended, bool Public, bool Featured, bool VeganVerified = false, bool TestProfile = false, bool Moderator = false, bool? IsVegan = null, bool HasProfile = false, bool Admin = false, bool BasicProfileComplete = false, string Photo = "");
 public record ProfileReview(Guid Id, string Name, string City, string Bio, string[] Interests, string[] LookingFor, string Photo, string? Instagram, string? LinkedIn, string? Website, bool Public, bool TestProfile, string? ReferredBy, bool ReferrerCanRefer, string? ReviewNote, string Country = "India", string State = "", bool? IsVegan = null, bool VeganVerified = false, string Profession = "", VerificationDetails? Verification = null)
@@ -31,6 +35,7 @@ public record VeganVerificationInput(Guid Id, bool Confirm, string? Note = null,
 public record ProfileFeedbackInput(Guid Id, string Note);
 public interface IModerationApi
 {
+    Task<Ok> ReplyToReport(Guid id, ReportReplyInput input);
     Task<Ok> RequestProfileChanges(ProfileFeedbackInput input);
     Task<Ok> DeleteMemberProfile(Guid id, DeleteInput input);
     Task<ProfileReminderReceipt> QueueProfileReminders(ProfileReminderInput input);

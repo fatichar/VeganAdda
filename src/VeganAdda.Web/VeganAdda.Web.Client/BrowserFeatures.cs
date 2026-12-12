@@ -30,6 +30,7 @@ public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISave
     public Task<EventInput> GetEventCopy(Guid id) => transport.Get<EventInput>(ReadRoutes.EventCopy(id));
     public Task<EventBatchResult> PublishBatch(EventBatchInput input)
         => transport.Send<EventBatchResult>("event-submissions/batch", input);
+    public Task<Ok> ReplyToReport(Guid id, ReportReplyInput input) => transport.Send<Ok>($"admin/reports/{id}/reply", input);
     public Task<Ok> RequestProfileChanges(ProfileFeedbackInput input) => transport.Send<Ok>("admin/profile-feedback", input);
     public Task<Ok> DeleteMemberProfile(Guid id, DeleteInput input) => transport.Send<Ok>($"admin/members/{id}", input, "DELETE");
     public Task<ProfileReminderReceipt> QueueProfileReminders(ProfileReminderInput input)

@@ -34,7 +34,9 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         var reports = section == "Reports"
             ? await reportsQuery.OrderByDescending(r => r.Created).ThenByDescending(r => r.Id)
                 .Skip((reportsPage - 1) * pageSize).Take(pageSize)
-                .Select(r => new ReportView(r.Id, r.ReporterId == null ? "Deleted account" : "Member", r.SubjectId ?? Guid.Empty,
+                .Select(r => new ReportView(r.Id,
+                    r.ReporterId == null ? "Deleted account" : db.Accounts.Where(a => a.Id == r.ReporterId).Select(a => a.Name).FirstOrDefault() ?? "Unavailable",
+                    r.SubjectId ?? Guid.Empty,
                     r.SubjectId == null ? "Deleted account" : db.Accounts.Where(a => a.Id == r.SubjectId).Select(a => a.Name).FirstOrDefault() ?? "Unavailable",
                     r.Reason, r.Resolved, r.Created, r.Details, r.Screenshot,
                     r.ForumThreadId == null ? null : new ForumReportTarget(r.ForumThreadId.Value, r.ForumPostId != null,
@@ -43,7 +45,8 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
                             : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Body).FirstOrDefault(),
                         r.ForumPostId == null
                             ? db.ForumThreads.Where(t => t.Id == r.ForumThreadId).Select(t => t.Images).FirstOrDefault()
-                            : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Images).FirstOrDefault())))
+                            : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Images).FirstOrDefault()),
+                    db.Accounts.Any(a => a.Id == r.ReporterId && !a.Suspended)))
                 .ToListAsync()
             : [];
         var members = db.Accounts.AsQueryable();
@@ -256,6 +259,37 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         "test-profile" => LifecycleEvent.TestProfileMarked, "normal-profile" => LifecycleEvent.TestProfileCleared,
         _ => throw new ArgumentOutOfRangeException(nameof(action))
     };
+    public async Task<Ok> ReplyToReport(Guid id, ReportReplyInput input)
+    {
+        await User(admin: true);
+        var message = Text(input.Message, ReportReplyInput.MaxLength, true);
+        if (input.RequestId == Guid.Empty) throw new ApiException(400, "Send the reply from the report form.");
+
+        var report = await db.Reports.FindAsync(id) ?? throw Missing();
+        if (report.ReporterId is not { } reporterId) throw new ApiException(409, "The reporter’s account is unavailable.");
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await PairLock("report-reply:" + input.RequestId);
+        await UserLock(reporterId);
+        if (!await db.Accounts.AnyAsync(a => a.Id == reporterId && !a.Suspended))
+            throw new ApiException(409, "The reporter’s account is unavailable.");
+
+        const string kind = "report-reply";
+        var text = "The community team replied to your report:\n" + message;
+        var existing = await db.Notifications.FindAsync(input.RequestId);
+        if (existing == null)
+        {
+            db.Notifications.Add(new() { Id = input.RequestId, UserId = reporterId, Kind = kind, Text = text, Url = "/notifications" });
+            await db.SaveChangesAsync();
+        }
+        else if (existing.UserId != reporterId || existing.Kind != kind || existing.Text != text)
+            throw new ApiException(409, "This reply request has already been used.");
+
+        await tx.CommitAsync();
+        await changes.Changed(ChangeArea.Notifications, reporterId);
+        return new Ok();
+    }
+
     public async Task<Ok> RequestProfileChanges(ProfileFeedbackInput input)
     {
         var admin = await User(admin: true);

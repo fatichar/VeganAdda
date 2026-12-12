@@ -151,6 +151,74 @@ public class HttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Admin_can_identify_both_members_and_reply_privately_to_a_reviewed_report()
+    {
+        var reporter = await f.Member();
+        var subject = await f.Member();
+        var reviewer = await f.Member(admin: true);
+        var moderator = await f.Member();
+        await using (var db = f.Db())
+        {
+            (await db.Accounts.FindAsync(reporter))!.Name = "Reporting member";
+            (await db.Accounts.FindAsync(subject))!.Name = "Reported member";
+            (await db.Accounts.FindAsync(moderator))!.Moderator = true;
+            await db.SaveChangesAsync();
+        }
+
+        using var reportingClient = Client(reporter);
+        using var reportedClient = Client(subject);
+        using var admin = Client(reviewer);
+        using var moderatorClient = Client(moderator);
+        await Post(reportingClient, $"/api/people/{subject}/report", new ReportInput(subject, "Spam", "Repeated unsolicited links."));
+
+        const string reportsPath = "/api/admin?section=Reports";
+        var reports = await admin.GetFromJsonAsync<AdminData>(reportsPath, Wire.Json);
+        var report = Assert.Single(reports!.Reports, r => r.SubjectId == subject);
+        Assert.Equal("Reporting member", report.Reporter);
+        Assert.Equal("Reported member", report.Subject);
+        Assert.Equal("Repeated unsolicited links.", report.Details);
+        Assert.True(report.CanReply);
+        Assert.Equal(HttpStatusCode.Forbidden, (await moderatorClient.GetAsync(reportsPath)).StatusCode);
+
+        await Post(admin, "/api/admin/moderate", new ModerateInput(report.Id, "resolve"));
+        var path = $"/api/admin/reports/{report.Id}/reply";
+        var reply = new ReportReplyInput(Guid.NewGuid(), "Thanks for sending this.\nWe reviewed the report.");
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAllowFailure(moderatorClient, path, reply)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAllowFailure(admin, path, reply with { Message = "  " })).StatusCode);
+        await Post(admin, path, reply);
+        await Post(admin, path, reply);
+
+        var reportsAfterReply = await admin.GetFromJsonAsync<AdminData>(reportsPath, Wire.Json);
+        Assert.True(Assert.Single(reportsAfterReply!.Reports, r => r.Id == report.Id).Resolved);
+        var received = await reportingClient.GetFromJsonAsync<NotificationList>("/api/notifications", Wire.Json);
+        var notice = Assert.Single(received!.Items, n => n.Kind == "report-reply");
+        Assert.False(notice.Read);
+        Assert.EndsWith(reply.Message, notice.Text);
+        var subjectNotifications = await reportedClient.GetFromJsonAsync<NotificationList>("/api/notifications", Wire.Json);
+        Assert.DoesNotContain(subjectNotifications!.Items, n => n.Kind == "report-reply");
+    }
+
+    [Fact]
+    public async Task Report_with_deleted_reporter_stays_reviewable_without_a_reply_recipient()
+    {
+        var reviewer = await f.Member(admin: true);
+        var report = new VeganAdda.Web.Data.Report { Reason = "Other" };
+        await using (var db = f.Db())
+        {
+            db.Reports.Add(report);
+            await db.SaveChangesAsync();
+        }
+
+        using var admin = Client(reviewer);
+        var reports = await admin.GetFromJsonAsync<AdminData>("/api/admin?section=Reports", Wire.Json);
+        var deleted = Assert.Single(reports!.Reports, r => r.Id == report.Id);
+        Assert.Equal("Deleted account", deleted.Reporter);
+        Assert.False(deleted.CanReply);
+        var response = await PostAllowFailure(admin, $"/api/admin/reports/{report.Id}/reply", new ReportReplyInput(Guid.NewGuid(), "Thanks."));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Browsers_can_report_start_up_problems_without_a_session_and_only_known_values_are_logged()
     {
         using var client = Client();

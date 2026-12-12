@@ -16,6 +16,8 @@ public static class ModerationEndpoints
         api.MapPost("/admin/profile-feedback", (HttpContext ctx, ModerationService service) => Json(service.RequestProfileChanges(Body<ProfileFeedbackInput>(ctx)))).WithName("Moderation_RequestProfileChanges").RequireAuthorization();
         api.MapPost("/moderation/profile-review", (HttpContext ctx, ModerationService service) => Json(service.ReviewProfile(Body<VeganVerificationInput>(ctx), moderator: true))).WithName("Moderation_Post_4").RequireAuthorization();
         api.MapPost("/admin/moderate", (HttpContext ctx, ModerationService service) => Json(service.Moderate(Body<ModerateInput>(ctx)))).WithName("Moderation_Post_5").RequireAuthorization();
+        api.MapPost("/admin/reports/{id:guid}/reply", (Guid id, HttpContext ctx, ModerationService service) => Json(service.ReplyToReport(id, Body<ReportReplyInput>(ctx))))
+            .WithName("Moderation_ReplyToReport").RequireAuthorization();
         api.MapPost("/admin/profile-reminders", async (HttpContext ctx, ProfileReminderService service) =>
         {
             var receipt = await service.Queue(Body<ProfileReminderInput>(ctx));

@@ -45,6 +45,7 @@ public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads
     public Task<EventBatchResult> PublishBatch(EventBatchInput input)
         => Call<EventsService, EventBatchResult>(service => service.PublishBatch(input));
     public Task<StatsReport> GetStats(int days) => Read(ReadRoutes.Stats(days), () => Call<StatsService, StatsReport>(service => service.GetStats(days)));
+    public Task<Ok> ReplyToReport(Guid id, ReportReplyInput input) => Call<ModerationService, Ok>(service => service.ReplyToReport(id, input));
     public Task<Ok> RequestProfileChanges(ProfileFeedbackInput input) => Call<ModerationService, Ok>(service => service.RequestProfileChanges(input));
     public Task<Ok> DeleteMemberProfile(Guid id, DeleteInput input) => Call<ProfilesService, Ok>(service => service.DeleteMemberProfile(id, input));
     public Task<ProfileReminderReceipt> QueueProfileReminders(ProfileReminderInput input)
