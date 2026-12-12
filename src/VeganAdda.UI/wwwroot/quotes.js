@@ -1,4 +1,4 @@
-// Reads the text selected inside a forum post so that just that part can be quoted,
+// Reads the text selected inside a forum post or chat message so that just that part can be quoted,
 // and offers a Quote button next to the selection.
 (() => {
     const selectedIn = id => {
@@ -28,7 +28,7 @@
     const offerQuote = () => {
         const selection = window.getSelection();
         const anchor = selection?.anchorNode;
-        const body = (anchor?.nodeType === Node.ELEMENT_NODE ? anchor : anchor?.parentElement)?.closest('.forum-body');
+        const body = (anchor?.nodeType === Node.ELEMENT_NODE ? anchor : anchor?.parentElement)?.closest('.forum-body, [data-quote-body]');
         if (!body || !quoteButton(body.id) || !selectedIn(body.id)) {
             hidePopup();
             return;

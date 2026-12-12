@@ -1,3 +1,17 @@
+@if (Quote is { } quote)
+{
+    @if (quote.Text is { } excerpt)
+    {
+        <button type="button" class="message-quote chat-quote" @onclick="() => QuoteOpened.InvokeAsync(quote.MessageId)">
+            <strong>@QuoteAuthor</strong>
+            <span>@Draw(excerpt)</span>
+        </button>
+    }
+    else
+    {
+        <div class="message-quote">Quoted message unavailable</div>
+    }
+}
 @{ var blocks = ForumQuotes.Parse(Text); }
 @if (blocks.Any(block => block.Source is not null))
 {
@@ -24,6 +38,10 @@ else
 
 @code {
     [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    [Parameter] public MessageQuote? Quote { get; set; }
+    [Parameter] public string? QuoteAuthor { get; set; }
+    [Parameter] public EventCallback<long> QuoteOpened { get; set; }
 
     // Safe as markup: everything but the emoji pictures is encoded.
     private static MarkupString Draw(string text) => (MarkupString)ForumEmoji.ToHtml(text);

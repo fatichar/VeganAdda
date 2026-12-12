@@ -166,7 +166,7 @@ public class PushLeaseTests
                 await ChatEncryptionMigration.Migrate(db, fixture.ChatEncryption);
             }
             await using var upgraded = fixture.Db();
-            var message = await upgraded.Messages.SingleAsync(m => m.ClientId == clientId);
+            var message = await StagedMessages(upgraded).SingleAsync(m => m.ClientId == clientId);
             Assert.True(message.PushPending);
             Assert.Null(message.PushLeaseId); Assert.Null(message.PushLeaseUntil);
             Assert.NotNull(message.EncryptedBody);
@@ -201,14 +201,14 @@ public class PushLeaseTests
             Assert.False(await ChatEncryptionMigration.HasLegacyWrites(upgraded));
             Assert.False(await ChatEncryptionMigration.NeedsBackfill(upgraded, fixture.ChatEncryption));
             // Verified rows in a repaired cohort keep their envelope.
-            Assert.Equal(healthyBody, (await upgraded.Messages.AsNoTracking().SingleAsync(m => m.Id == healthyId)).EncryptedBody);
-            var repaired = await upgraded.Messages.AsNoTracking().SingleAsync(m => m.Id == message.Id);
+            Assert.Equal(healthyBody, (await StagedMessages(upgraded).SingleAsync(m => m.Id == healthyId)).EncryptedBody);
+            var repaired = await StagedMessages(upgraded).SingleAsync(m => m.Id == message.Id);
             Assert.Equal("Queued", fixture.ChatEncryption.DecryptMessage(key, a, clientId,
                 repaired.BodyKeyId!, repaired.EncryptedBody!));
-            var partial = await upgraded.Messages.AsNoTracking().SingleAsync(m => m.Id == newId);
+            var partial = await StagedMessages(upgraded).SingleAsync(m => m.Id == newId);
             Assert.Equal("Sent before rollback", fixture.ChatEncryption.DecryptMessage(key, a, partial.ClientId,
                 partial.BodyKeyId!, partial.EncryptedBody!));
-            Assert.NotNull((await upgraded.Messages.AsNoTracking().SingleAsync(m => m.ClientId == rollbackClientId)).EncryptedBody);
+            Assert.NotNull((await StagedMessages(upgraded).SingleAsync(m => m.ClientId == rollbackClientId)).EncryptedBody);
             var relationship = await upgraded.Relationships.AsNoTracking().SingleAsync(r => r.Key == key);
             Assert.Equal("Replaced after rollback", fixture.ChatEncryption.DecryptIntroduction(key, b,
                 relationship.IntroductionKeyId!, relationship.EncryptedIntroduction!));
@@ -237,7 +237,7 @@ public class PushLeaseTests
                 Assert.True(await ChatEncryptionMigration.NeedsBackfill(upgraded, rotated));
                 await ChatEncryptionMigration.Migrate(upgraded, rotated);
                 Assert.False(await ChatEncryptionMigration.NeedsBackfill(upgraded, rotated));
-                var cohort = await upgraded.Messages.AsNoTracking().Where(m => m.Conversation == key).ToListAsync();
+                var cohort = await StagedMessages(upgraded).Where(m => m.Conversation == key).ToListAsync();
                 Assert.Equal(4, cohort.Count);
                 Assert.All(cohort, row =>
                 {
@@ -380,9 +380,9 @@ public class PushLeaseTests
                 FOR EACH ROW WHEN (OLD."Id" = {{last}}) EXECUTE FUNCTION test_interrupt_chat_repair();
                 """);
             await Assert.ThrowsAnyAsync<Npgsql.PostgresException>(() => ChatEncryptionMigration.Migrate(upgraded, rotated));
-            var opening = await upgraded.Messages.AsNoTracking().Where(m => ids.Take(3).Contains(m.Id)).ToListAsync();
+            var opening = await StagedMessages(upgraded).Where(m => ids.Take(3).Contains(m.Id)).ToListAsync();
             Assert.All(opening, row => Assert.Equal(current, row.BodyKeyId));
-            Assert.Equal("historical", (await upgraded.Messages.AsNoTracking().SingleAsync(m => m.Id == last)).BodyKeyId);
+            Assert.Equal("historical", (await StagedMessages(upgraded).SingleAsync(m => m.Id == last)).BodyKeyId);
             await upgraded.Database.ExecuteSqlRawAsync("""
                 DROP TRIGGER "InterruptChatRepair" ON "Messages";
                 DROP FUNCTION test_interrupt_chat_repair();
@@ -394,7 +394,7 @@ public class PushLeaseTests
             await ChatEncryptionMigration.Migrate(upgraded, rotated);
             Assert.False(await ChatEncryptionMigration.NeedsBackfill(upgraded, rotated));
             Assert.Empty(await upgraded.ChatKeyRepairs.ToListAsync());
-            var rows = await upgraded.Messages.AsNoTracking().Where(m => m.Conversation == key).ToListAsync();
+            var rows = await StagedMessages(upgraded).Where(m => m.Conversation == key).ToListAsync();
             for (var i = 0; i < ids.Count; i++)
             {
                 var row = rows.Single(m => m.Id == ids[i]);
@@ -409,6 +409,21 @@ public class PushLeaseTests
             await fixture.DisposeAsync();
         }
     }
+    // These assertions run against the historical schema before chat quote columns exist.
+    private static IQueryable<ChatMessage> StagedMessages(CommunityDb db)
+        => db.Messages.Select(m => new ChatMessage
+        {
+            Id = m.Id,
+            Conversation = m.Conversation,
+            SenderId = m.SenderId,
+            ClientId = m.ClientId,
+            BodyKeyId = m.BodyKeyId,
+            EncryptedBody = m.EncryptedBody,
+            PushPending = m.PushPending,
+            PushLeaseId = m.PushLeaseId,
+            PushLeaseUntil = m.PushLeaseUntil
+        });
+
     private static async Task<long> RelationFile(CommunityDb db, string table)
         => (await db.Database.SqlQuery<long>($"SELECT pg_relation_filenode(quote_ident({table})::regclass)::bigint AS \"Value\"").ToListAsync()).Single();
 

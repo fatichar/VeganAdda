@@ -117,7 +117,21 @@ else
                         {
                             @if (item.Message is { } message)
                             {
-                                <div class="message-row @(message.SenderId == Session.Id ? "mine" : "")" @key="message.Id"><div class="message-bubble"><MessageBody Text="@message.Text" /></div><small>@Date(message.SentAt) @(message.SenderId == Session.Id ? "· Sent" : "")</small></div>
+                                <div class="message-row @(message.SenderId == Session.Id ? "mine" : "")" id="@MessageRowId(message.Id)" tabindex="-1" @key="message.Id">
+                                    <div class="message-bubble" id="@MessageBodyId(message.Id)" data-quote-body>
+                                        <MessageBody Text="@message.Text" Quote="@message.Quote" QuoteAuthor="@QuoteAuthor(message.Quote)" QuoteOpened="OpenQuote" />
+                                    </div>
+                                    <div class="message-actions">
+                                        <small>@Date(message.SentAt) @(message.SenderId == Session.Id ? "· Sent" : "")</small>
+                                        @if (messagePage.CanMessage && SelectedRequest is null)
+                                        {
+                                            <button type="button" class="icon-button quote-message" aria-label="Quote message" title="Quote message"
+                                                    data-quote="@MessageBodyId(message.Id)" data-quote-post="@MessageBodyId(message.Id)" @onclick="() => QuoteMessage(message)">
+                                                <Icon Name="format_quote" />
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
                             }
                             else if (item.Activity is { } activity && item.Card is { } card)
                             {
@@ -126,7 +140,7 @@ else
                         }
                         @foreach (var item in pending.Values.Where(p => p.Key == Key).ToList())
                         {
-                            <div class="message-row mine"><div class="message-bubble"><MessageBody Text="@item.Text" /></div><small>@(item.Rejected ? "Not sent" : item.Failed ? "Failed to send" : "Sending…")</small>@if (item.Rejected) { <button class="text-button" @onclick="() => pending.Remove(item.Id)">Discard</button> } else if (item.Failed) { <button class="text-button" @onclick="() => SendPending(item)">Retry message</button> }</div>
+                            <div class="message-row mine"><div class="message-bubble"><MessageBody Text="@item.Text" Quote="@item.Quote" QuoteAuthor="@QuoteAuthor(item.Quote)" QuoteOpened="OpenQuote" /></div><small>@(item.Rejected ? "Not sent" : item.Failed ? "Failed to send" : "Sending…")</small>@if (item.Rejected) { <button class="text-button" @onclick="() => pending.Remove(item.Id)">Discard</button> } else if (item.Failed) { <button class="text-button" @onclick="() => SendPending(item)">Retry message</button> }</div>
                         }
                     </div>
                     @if (SelectedPersonId is { } pendingReferralPersonId)
@@ -149,7 +163,9 @@ else
                     }
                     else if (messagePage.CanMessage)
                     {
-                        <MessageComposer @key="Key" Sending="@sending" Submitted="SendText" Quote="@PrivateDraft.For(Key)" QuoteRemoved="PrivateDraft.Clear" />
+                        <MessageComposer @key="Key" @ref="composer" Sending="@sending" Submitted="SendText"
+                                         Quote="@(draftQuote is null ? PrivateDraft.For(Key) : null)" ChatQuote="@draftQuote"
+                                         ChatQuoteAuthor="@QuoteAuthor(draftQuote)" QuoteRemoved="RemoveQuote" />
                     }
                     else if (Selected?.ReferralOnly == true && SelectedPersonId is { } referralProfile)
                     {
@@ -181,6 +197,10 @@ else
             .Where(item => !hasOlder || history.Count == 0 || item.At >= history[0].SentAt))
         .OrderBy(item => item.At);
     MessagePage? messagePage;
+    MessageComposer? composer;
+    MessageQuote? draftQuote;
+    MessageQuoteInput? draftQuoteInput;
+    long? scrollToQuote;
     string loadedKey = "", confirmAction = "";
     bool sending, refreshing, refreshAgain, hasOlder, menuOpen;
     int referralRevision;
@@ -207,10 +227,19 @@ else
             <div><strong>@request.Person.Name</strong><span class="request-label">@(request.Incoming ? "Connection request" : "Request sent")@(request.Person.IsVegan == false ? " · Not vegan" : request.Person.VeganStatusUnverified ? " · Vegan status unverified" : request.Person.IsVegan is null ? " · Vegan status not set" : "")</span>@if (request.Introduction != "") { <p>@request.Introduction</p> }</div>
             <Icon Name="@(request.Incoming ? "person_add" : "schedule")" />
         </a>;
-    class PendingMessage(Guid id, string text, string key) { public Guid Id = id; public string Text = text; public string Key = key; public bool Failed; public bool Rejected; }
+    class PendingMessage(MessageInput input, string key, MessageQuote? quote)
+    {
+        public MessageInput Input { get; } = input;
+        public Guid Id => Input.ClientId;
+        public string Text => Input.Text;
+        public string Key { get; } = key;
+        public MessageQuote? Quote { get; } = quote;
+        public bool Failed;
+        public bool Rejected;
+    }
     protected override async Task OnParametersSetAsync()
     {
-        if (Key != loadedKey) { history.Clear(); referralCards.Clear(); latestFetchedMessageId = 0; messagePage = null; hasOlder = false; confirmAction = ""; menuOpen = false; loadedKey = Key ?? ""; }
+        if (Key != loadedKey) { history.Clear(); referralCards.Clear(); latestFetchedMessageId = 0; messagePage = null; hasOlder = false; confirmAction = ""; menuOpen = false; loadedKey = Key ?? ""; draftQuote = null; draftQuoteInput = null; scrollToQuote = null; }
         if (Session?.Id != null) await Run(Refresh);
     }
     protected override async Task OnAfterRenderAsync(bool first)
@@ -237,7 +266,14 @@ else
             await messagesModule.InvokeVoidAsync("detachMenuOutsideClick");
             menuListenerAttached = false;
         }
-        if (scrollToLatest && messagePage != null)
+        if (scrollToQuote is long quoteId)
+        {
+            scrollToQuote = null;
+            scrollToLatest = false;
+            messagesModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/VeganAdda.UI/messages.js");
+            await messagesModule.InvokeVoidAsync("showQuotedMessage", MessageRowId(quoteId));
+        }
+        else if (scrollToLatest && messagePage != null)
         {
             scrollToLatest = false;
             messagesModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/VeganAdda.UI/messages.js");
@@ -384,24 +420,71 @@ else
 
     static bool HasMore<T>(Page<T> page) => (long)page.PageNumber * page.PageSize < page.Total;
     Task ReferralChanged() => Run(Refresh);
-    Task Older() => Run(async () =>
+    static string MessageRowId(long id) => $"chat-message-{id}";
+    static string MessageBodyId(long id) => $"chat-body-{id}";
+    string? QuoteAuthor(MessageQuote? quote) => quote?.SenderId is { } sender
+        ? sender == Session?.Id ? "You" : Selected?.Name ?? "Member"
+        : null;
+
+    async Task QuoteMessage(Message message)
     {
         var key = Key;
+        var selected = await JS.InvokeAsync<string>("forumQuotes.selection", MessageBodyId(message.Id));
+        if (key != Key || messagePage?.CanMessage != true || SelectedRequest is not null) return;
+
+        var text = MessageQuoting.ReplyText(message.Text);
+        var start = selected.Length > 0 ? text.IndexOf(selected, StringComparison.Ordinal) : -1;
+        var input = start >= 0 ? new MessageQuoteInput(message.Id, start, selected.Length) : new MessageQuoteInput(message.Id);
+        var excerpt = MessageQuoting.Excerpt(message.Text, input);
+        if (string.IsNullOrWhiteSpace(excerpt)) return;
+
+        PrivateDraft.Clear();
+        draftQuoteInput = input;
+        draftQuote = new(message.Id, message.SenderId, excerpt);
+        if (composer is not null) await composer.Focus();
+    }
+
+    void RemoveQuote()
+    {
+        if (draftQuote is null) PrivateDraft.Clear();
+        draftQuote = null;
+        draftQuoteInput = null;
+    }
+
+    Task OpenQuote(long id) => Run(async () =>
+    {
+        var key = Key;
+        while (Key == key && hasOlder && history.Count > 0 && history[0].Id > id)
+            await LoadOlder(key);
+
+        if (Key != key) return;
+        if (history.Any(message => message.Id == id)) scrollToQuote = id;
+        else Error = "The quoted message is no longer available.";
+    });
+
+    Task Older() => Run(() => LoadOlder(Key));
+
+    async Task LoadOlder(string? key)
+    {
         var older = await Api.Get<MessagePage>($"conversations/{key}/messages?before={history.FirstOrDefault()?.Id ?? long.MaxValue}");
         if (Key != key) return;
         history = older.Items.Concat(history).DistinctBy(m => m.Id).OrderBy(m => m.Id).ToList(); hasOlder = older.HasOlder; messagePage = older;
-    });
+    }
+
     async Task SendText(string text)
     {
         if (sending || string.IsNullOrWhiteSpace(text) || Key == null) return;
-        var item = new PendingMessage(Guid.NewGuid(), text.Trim(), Key); pending[item.Id] = item; await SendPending(item);
+        var item = new PendingMessage(new MessageInput(Guid.NewGuid(), text.Trim(), draftQuoteInput), Key, draftQuote);
+        RemoveQuote();
+        pending[item.Id] = item;
+        await SendPending(item);
     }
     async Task SendPending(PendingMessage item)
     {
         if (sending) return; item.Failed = false; sending = true; scrollToLatest = true; StateHasChanged();
         try
         {
-            var result = await Api.Send<Message>($"conversations/{item.Key}/messages", new MessageInput(item.Id, item.Text)); pending.Remove(item.Id);
+            var result = await Api.Send<Message>($"conversations/{item.Key}/messages", item.Input); pending.Remove(item.Id);
             if (item.Key == Key) { history = history.Append(result).DistinctBy(m => m.Id).OrderBy(m => m.Id).ToList(); scrollToLatest = true; }
             await Refresh(); Error = "";
         }

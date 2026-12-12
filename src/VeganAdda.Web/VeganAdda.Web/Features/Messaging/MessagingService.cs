@@ -91,11 +91,33 @@ public sealed class MessagingService(FeatureContext context, ProfileVisibility v
         if (after.HasValue)
         {
             var missed = await db.Messages.Where(m => m.Conversation == key && m.Id > after.Value).OrderBy(m => m.Id).Take(41).ToListAsync();
-            return new MessagePage(missed.Take(40).Select(content.View).ToList(), false, await CanMessage(r), missed.Count > 40);
+            return new MessagePage(await MessageViews(key, missed.Take(40).ToList()), false, await CanMessage(r), missed.Count > 40);
         }
         var messages = await db.Messages.Where(m => m.Conversation == key && m.Id < before).OrderByDescending(m => m.Id).Take(41).ToListAsync();
-        return new MessagePage(messages.Take(40).Reverse().Select(content.View).ToList(), messages.Count > 40, await CanMessage(r));
+        return new MessagePage(await MessageViews(key, messages.Take(40).Reverse().ToList()), messages.Count > 40, await CanMessage(r));
     }
+    private async Task<List<Message>> MessageViews(string key, List<ChatMessage> messages)
+    {
+        var quotedIds = messages.Where(m => m.QuotedMessageId.HasValue).Select(m => m.QuotedMessageId!.Value).Distinct().ToArray();
+        if (quotedIds.Length == 0) return messages.Select(content.View).ToList();
+
+        var originals = await db.Messages.Where(m => m.Conversation == key && quotedIds.Contains(m.Id))
+            .ToDictionaryAsync(m => m.Id);
+        return messages.Select(message =>
+        {
+            var view = content.View(message);
+            if (message.QuotedMessageId is not long id) return view;
+            var quote = new MessageQuoteInput(id, message.QuoteStart, message.QuoteLength);
+            return view with { Quote = QuoteView(quote, originals.GetValueOrDefault(id)) };
+        }).ToList();
+    }
+
+    private MessageQuote QuoteView(MessageQuoteInput quote, ChatMessage? original)
+    {
+        var text = original is null ? null : content.TryMessageText(original);
+        return new(quote.MessageId, original?.SenderId, text is null ? null : MessageQuoting.Excerpt(text, quote));
+    }
+
     public async Task<Message> SendMessage(string key, MessageInput input)
     {
         var me = await User(); var text = Text(input.Text, 2000, true);
@@ -112,14 +134,29 @@ public sealed class MessagingService(FeatureContext context, ProfileVisibility v
             // An unreadable stored body cannot prove the payload matches, and retrying cannot fix it: fail terminally.
             var stored = content.TryMessageText(previous)
                 ?? throw new ApiException(409, "This message could not be confirmed. Discard it and send it again.");
-            if (stored != text) throw new ApiException(409, "This message ID has already been used.");
-            return new Message(previous.Id, previous.SenderId, previous.ClientId, text, previous.SentAt);
+            if (stored != text || previous.QuotedMessageId != input.Quote?.MessageId
+                || previous.QuoteStart != input.Quote?.Start || previous.QuoteLength != input.Quote?.Length)
+                throw new ApiException(409, "This message ID has already been used.");
+
+            return (await MessageViews(key, [previous]))[0];
         }
+        MessageQuote? quote = null;
+        if (input.Quote is { } requestedQuote)
+        {
+            var original = await db.Messages.SingleOrDefaultAsync(m => m.Conversation == key && m.Id == requestedQuote.MessageId);
+            quote = QuoteView(requestedQuote, original);
+            if (string.IsNullOrWhiteSpace(quote.Text))
+                throw new ApiException(409, "The quoted message or selection is unavailable.");
+        }
+
         var other = r.A == me.Id ? r.B : r.A;
         var message = content.NewMessage(key, me.Id, input.ClientId, text, pushPending: true);
+        message.QuotedMessageId = input.Quote?.MessageId;
+        message.QuoteStart = input.Quote?.Start;
+        message.QuoteLength = input.Quote?.Length;
         db.Messages.Add(message); r.Updated = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(); await tx.CommitAsync(); await changes.Changed(ChangeArea.Messaging, me.Id, other);
-        return new Message(message.Id, me.Id, input.ClientId, text, message.SentAt);
+        return new Message(message.Id, me.Id, input.ClientId, text, message.SentAt, quote);
     }
     public async Task<Ok> MarkRead(string key, ReadInput input)
     {

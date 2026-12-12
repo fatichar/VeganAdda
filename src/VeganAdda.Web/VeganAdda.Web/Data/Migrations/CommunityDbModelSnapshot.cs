@@ -177,6 +177,15 @@ namespace VeganAdda.Web.Data.Migrations
                     b.Property<bool>("PushPending")
                         .HasColumnType("boolean");
 
+                    b.Property<int?>("QuoteLength")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("QuoteStart")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("QuotedMessageId")
+                        .HasColumnType("bigint");
+
                     b.Property<Guid>("SenderId")
                         .HasColumnType("uuid");
 

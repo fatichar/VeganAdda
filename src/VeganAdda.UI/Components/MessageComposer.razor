@@ -2,7 +2,14 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 <form class="composer-form" @ref="form" @onsubmit="Send" @onsubmit:preventDefault>
-    @if (Quote is not null)
+    @if (ChatQuote is { } chatQuote)
+    {
+        <div class="composer-quote">
+            <p><strong>Replying to @ChatQuoteAuthor</strong><span>@chatQuote.Text</span></p>
+            <button type="button" class="icon-button" aria-label="Remove quote" @onclick="() => QuoteRemoved.InvokeAsync()"><Icon Name="close" /></button>
+        </div>
+    }
+    else if (Quote is not null)
     {
         <div class="composer-quote">
             @foreach (var block in ForumQuotes.Parse(Quote))
@@ -24,7 +31,7 @@
     <div class="composer">
         <button type="button" class="composer-emoji-toggle" data-emoji-toggle aria-label="Add emoji" title="Add emoji" aria-expanded="false"><img src="@ForumEmoji.StillImage("🙂")" alt="" /></button>
         <label for="message" class="sr-only">Your message</label>
-        <textarea id="message" rows="1" maxlength="@(MessageLength - (Quote?.Length + 2 ?? 0))" @bind="text" @bind:event="oninput" placeholder="Message…"></textarea>
+        <textarea @ref="input" id="message" rows="1" maxlength="@(MessageLength - (Quote?.Length + 2 ?? 0))" @bind="text" @bind:event="oninput" placeholder="Message…"></textarea>
         <button type="submit" class="icon-button" aria-label="Send message" disabled="@(string.IsNullOrWhiteSpace(text) || Sending)"><Icon Name="send" /></button>
     </div>
     <label class="enter-send"><input type="checkbox" data-enter-send checked />Enter to send <span class="muted">· Shift+Enter for a new line</span></label>
@@ -34,9 +41,13 @@
     [Parameter] public bool Sending { get; set; }
     /// <summary>A forum quote that is sent at the top of the next message.</summary>
     [Parameter] public string? Quote { get; set; }
+    [Parameter] public MessageQuote? ChatQuote { get; set; }
+    [Parameter] public string? ChatQuoteAuthor { get; set; }
     [Parameter] public EventCallback QuoteRemoved { get; set; }
     [Parameter] public EventCallback<string> Submitted { get; set; }
     string text = "";
+    ElementReference input;
+    public ValueTask Focus() => input.FocusAsync();
     ElementReference form;
     IJSObjectReference? module;
     protected override async Task OnAfterRenderAsync(bool firstRender)

@@ -22,6 +22,12 @@ export function scrollToLatest(history) {
     if (history) history.scrollTop = history.scrollHeight;
 }
 
+export function showQuotedMessage(id) {
+    const message = document.getElementById(id);
+    message?.scrollIntoView({ block: "center" });
+    message?.focus({ preventScroll: true });
+}
+
 export function attachMenuOutsideClick(menu, dotnet) {
     detachMenuOutsideClick();
     menuOutsideClickHandler = event => {
