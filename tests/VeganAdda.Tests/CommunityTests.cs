@@ -318,6 +318,38 @@ public class CommunityTests(DatabaseFixture f)
         await f.Call(b, $"conversations/{key}/read", new ReadInput(long.MaxValue), "POST");
         Assert.Equal(0, Assert.IsType<List<Conversation>>(await f.Call(b,"conversations")).Single(c=>c.Key==key).Unread);
     }
+    [Fact]
+    public async Task Chat_quotes_resolve_outside_the_page_and_are_scoped_to_the_conversation()
+    {
+        var (sender, recipient, key) = await Connected();
+        var path = $"conversations/{key}/messages";
+        var original = Assert.IsType<Message>(await f.Call(sender, path, new MessageInput(Guid.NewGuid(), "Try crispy tofu"), "POST"));
+        Assert.Null(original.Quote);
+
+        var input = new MessageInput(Guid.NewGuid(), "I will!", new MessageQuoteInput(original.Id, 4, 6));
+        var reply = Assert.IsType<Message>(await f.Call(recipient, path, input, "POST"));
+        Assert.Equal(new MessageQuote(original.Id, sender, "crispy"), reply.Quote);
+        var retried = Assert.IsType<Message>(await f.Call(recipient, path, input, "POST"));
+        Assert.Equal(reply.Id, retried.Id);
+        Assert.Equal(reply.Quote, retried.Quote);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() =>
+            f.Call(recipient, path, input with { Quote = new(original.Id) }, "POST"))).Status);
+
+        var catchUp = Assert.IsType<MessagePage>(await f.Call(sender, $"{path}?after={original.Id}"));
+        Assert.Equal(retried, Assert.Single(catchUp.Items));
+        Assert.Equal(retried, Assert.IsType<MessagePage>(await f.Call(sender, $"{path}?before={reply.Id + 1}")).Items[^1]);
+
+        var (otherSender, _, otherKey) = await Connected();
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() =>
+            f.Call(otherSender, $"conversations/{otherKey}/messages", input, "POST"))).Status);
+
+        await using (var db = f.Db())
+            await db.Messages.Where(message => message.Id == original.Id).ExecuteDeleteAsync();
+        var remaining = Assert.Single(Assert.IsType<MessagePage>(await f.Call(sender, path)).Items);
+        Assert.Equal(new MessageQuote(original.Id, null, null), remaining.Quote);
+        Assert.Equal(remaining, Assert.IsType<Message>(await f.Call(recipient, path, input, "POST")));
+    }
+
     [Fact] public async Task Blocking_pauses_both_directions_and_unblocking_restores_messaging_and_history()
     {
         var a = await f.Member(); var b = await f.Member(); var key = CommunityService.Pair(a,b);

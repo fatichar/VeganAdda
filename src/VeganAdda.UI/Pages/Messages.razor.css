@@ -44,3 +44,16 @@
     min-height: 38px;
     font-size: .75rem;
 }
+
+.message-actions {
+    display: flex;
+    align-items: center;
+}
+
+.message-actions .quote-message {
+    color: var(--muted);
+}
+
+.quote-message ::deep .material-symbols-outlined {
+    font-size: 18px;
+}

@@ -16,3 +16,11 @@
 .message-quote small { display: block; color: inherit; font-size: .82em; opacity: .8; }
 .message-quote > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; white-space: pre-wrap; }
 .message-reply { display: block; white-space: pre-wrap; }
+
+.chat-quote {
+    width: 100%;
+    min-height: 44px;
+    text-align: start;
+    font-weight: inherit;
+    box-shadow: none;
+}

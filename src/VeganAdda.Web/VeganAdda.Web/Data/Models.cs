@@ -146,6 +146,9 @@ public class ChatMessage
     public string BodyKeyId { get; set; } = "";
     /// <summary>Encrypted copy of the message body.</summary>
     public byte[] EncryptedBody { get; set; } = [];
+    public long? QuotedMessageId { get; set; }
+    public int? QuoteStart { get; set; }
+    public int? QuoteLength { get; set; }
     /// <summary>Message send time.</summary>
     public DateTimeOffset SentAt { get; set; } = DateTimeOffset.UtcNow;
 }
