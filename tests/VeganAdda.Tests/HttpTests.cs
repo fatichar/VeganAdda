@@ -151,6 +151,38 @@ public class HttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Admin_can_dismiss_a_report_as_unfounded_and_reporter_sees_it_as_reviewed()
+    {
+        var reporter = await f.Member();
+        var subject = await f.Member();
+        var reviewer = await f.Member(admin: true);
+        using var reportingClient = Client(reporter);
+        using var admin = Client(reviewer);
+        await Post(reportingClient, $"/api/people/{subject}/report", new ReportInput(subject, "Harassment", "Unfounded claim."));
+
+        const string reportsPath = "/api/admin?section=Reports";
+        var report = Assert.Single((await admin.GetFromJsonAsync<AdminData>(reportsPath, Wire.Json))!.Reports, r => r.SubjectId == subject);
+        Assert.Equal(reporter, report.ReporterId);
+        Assert.True(report.ReporterHasProfile);
+        Assert.True(report.SubjectHasProfile);
+
+        await Post(admin, "/api/admin/moderate", new ModerateInput(report.Id, "dismiss"));
+        await Post(admin, "/api/admin/moderate", new ModerateInput(report.Id, "dismiss"));
+        Assert.Equal(HttpStatusCode.Conflict, (await PostAllowFailure(admin, "/api/admin/moderate", new ModerateInput(report.Id, "resolve"))).StatusCode);
+
+        var dismissed = Assert.Single((await admin.GetFromJsonAsync<AdminData>(reportsPath, Wire.Json))!.Reports, r => r.Id == report.Id);
+        Assert.True(dismissed.Resolved);
+        Assert.True(dismissed.Dismissed);
+        Assert.True((await admin.GetFromJsonAsync<ReportDiscussion>($"/api/admin/reports/{report.Id}", Wire.Json))!.Report.Dismissed);
+        Assert.Single(logs.Events, e => Name(e) == "ReportDismissed" && e.Properties["SubjectId"] is ScalarValue { Value: Guid id } && id == report.Id);
+
+        var mine = Assert.Single((await reportingClient.GetFromJsonAsync<Page<ReportSummary>>("/api/reports", Wire.Json))!.Items);
+        Assert.True(mine.Resolved);
+        Assert.False(mine.Dismissed);
+        Assert.False((await reportingClient.GetFromJsonAsync<ReportDiscussion>($"/api/reports/{report.Id}", Wire.Json))!.Report.Dismissed);
+    }
+
+    [Fact]
     public async Task Reporter_and_multiple_admins_share_a_private_conversation_under_one_team_identity()
     {
         var reporter = await f.Member();
@@ -179,6 +211,8 @@ public class HttpTests : IDisposable
         Assert.Equal("Reporting member", report.Reporter);
         Assert.Equal("Reported member", report.Subject);
         Assert.Equal("Repeated unsolicited links.", report.Details);
+        Assert.Equal(reporter, report.ReporterId);
+        Assert.False(report.Dismissed);
         var submitted = await reportingClient.GetFromJsonAsync<Page<ReportSummary>>("/api/reports", Wire.Json);
         Assert.Equal(report.Id, Assert.Single(submitted!.Items).Id);
         var memberPath = $"/api/reports/{report.Id}";
@@ -226,7 +260,7 @@ public class HttpTests : IDisposable
         Assert.Contains(audit, e => e.Properties["ActorId"] is ScalarValue { Value: Guid id } && id == secondReviewer);
         Assert.All(audit, e => Assert.DoesNotContain(reply.Message, e.RenderMessage()));
 
-        await Post(admin, "/api/admin/moderate", new ModerateInput(reporter, "suspend"));
+        await Post(admin, $"/api/admin/members/{reporter}/sanction", new SanctionInput(SanctionKind.Suspend, 7, "Test suspension."));
         await Post(admin, adminPath + "/reply", reply);
         Assert.Equal(HttpStatusCode.Conflict,
             (await PostAllowFailure(admin, adminPath + "/reply", reply with { RequestId = Guid.NewGuid() })).StatusCode);
@@ -855,6 +889,100 @@ public class HttpTests : IDisposable
         }
         Assert.Equal(HttpStatusCode.MethodNotAllowed, (await c.PostAsJsonAsync("/auth/dev/aarav", new { })).StatusCode);
     }
+    private sealed record SanctionFailure(string Error, AccountSanction? Sanction);
+    async Task<SanctionFailure> RefusedSignIn(HttpClient c)
+    {
+        var response = await PostAllowFailure(c, "/auth/firebase", new FirebaseLoginInput("sanctioned-google"));
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<SanctionFailure>(Wire.Json))!;
+    }
+
+    [Fact]
+    public async Task Suspended_and_banned_members_see_why_at_sign_in_and_can_appeal_once()
+    {
+        using var anon = Client();
+        await Post(anon, "/auth/firebase", new FirebaseLoginInput("sanctioned-google"));
+        Guid member;
+        using (var scope = factory.Services.CreateScope())
+            member = scope.ServiceProvider.GetRequiredService<VeganAdda.Web.Data.CommunityDb>().Accounts.Single(a => a.Subject == "firebase:test-firebase:sanctioned-uid").Id;
+        var reviewer = await f.Member(admin: true);
+        var secondReviewer = await f.Member(admin: true);
+        using var admin = Client(reviewer);
+        using var secondAdmin = Client(secondReviewer);
+        var path = $"/api/admin/members/{member}/sanction";
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAllowFailure(admin, "/api/admin/moderate", new ModerateInput(member, "suspend"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAllowFailure(admin, path, new SanctionInput(SanctionKind.Suspend, 3, "Spam"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAllowFailure(admin, path, new SanctionInput(SanctionKind.Ban, 0, "  "))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAllowFailure(admin, $"/api/admin/members/{secondReviewer}/sanction", new SanctionInput(SanctionKind.Ban, 0, "No"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAllowFailure(Client(await f.Member()), path, new SanctionInput(SanctionKind.Ban, 0, "No"))).StatusCode);
+
+        await Post(admin, path, new SanctionInput(SanctionKind.Suspend, 30, "Repeated unwanted messages."));
+        var suspended = await RefusedSignIn(anon);
+        Assert.False(suspended.Sanction!.Banned);
+        Assert.Equal("Repeated unwanted messages.", suspended.Sanction.Reason);
+        Assert.InRange(suspended.Sanction.Until!.Value, DateTimeOffset.UtcNow.AddDays(29), DateTimeOffset.UtcNow.AddDays(31));
+        Assert.False(suspended.Sanction.Appealed);
+        Assert.Contains("suspended until", suspended.Error);
+
+        // A ban supersedes the suspension, and an appeal token from the suspension no longer works.
+        await Post(admin, path, new SanctionInput(SanctionKind.Ban, 0, "Harassment of several members."));
+        Assert.Equal(HttpStatusCode.Conflict, (await PostAllowFailure(anon, "/api/appeals", new SanctionAppealInput(suspended.Sanction.AppealToken, "Please reconsider."))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await PostAllowFailure(admin, path, new SanctionInput(SanctionKind.Suspend, 7, "Lighter"))).StatusCode);
+        var banned = await RefusedSignIn(anon);
+        Assert.True(banned.Sanction!.Banned);
+        Assert.Null(banned.Sanction.Until);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAllowFailure(anon, "/api/appeals", new SanctionAppealInput("forged", "Please reconsider."))).StatusCode);
+
+        await Post(anon, "/api/appeals", new SanctionAppealInput(banned.Sanction.AppealToken, "I was defending myself. Please reconsider."));
+        Assert.Equal(HttpStatusCode.Conflict, (await PostAllowFailure(anon, "/api/appeals", new SanctionAppealInput(banned.Sanction.AppealToken, "Again"))).StatusCode);
+        Assert.True((await RefusedSignIn(anon)).Sanction!.Appealed);
+        Assert.Contains((await secondAdmin.GetFromJsonAsync<NotificationList>("/api/notifications", Wire.Json))!.Items, n => n.Kind == "sanction-appeal");
+
+        var appeal = Assert.Single((await admin.GetFromJsonAsync<AdminData>("/api/admin?section=Reports", Wire.Json))!.Appeals!, a => a.MemberId == member);
+        Assert.True(appeal.Banned);
+        Assert.True(appeal.StillSanctioned);
+        Assert.Equal("Harassment of several members.", appeal.Reason);
+        Assert.Equal("I was defending myself. Please reconsider.", appeal.Message);
+        var people = await admin.GetFromJsonAsync<AdminData>("/api/admin?section=Members&verification=all&pageSize=100&memberSort=newest", Wire.Json);
+        Assert.Contains(people!.People, p => p.Id == member && p.Banned && p.Suspended);
+
+        await Post(admin, $"/api/admin/appeals/{appeal.Id}/uphold", new { });
+        Assert.DoesNotContain((await admin.GetFromJsonAsync<AdminData>("/api/admin?section=Reports", Wire.Json))!.Appeals!, a => a.MemberId == member);
+        await RefusedSignIn(anon);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VeganAdda.Web.Data.CommunityDb>();
+            Assert.Equal(2, await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(db.SanctionNotices.Where(n => n.AccountId == member)));
+        }
+        AssertLifecycleSeen("MemberSuspended", member, reviewer);
+        AssertLifecycleSeen("MemberBanned", member, reviewer);
+        foreach (var entry in logs.Events.Select(SafeOperationalLogSink.Sanitize).OfType<LogEvent>())
+            Assert.DoesNotContain("Harassment of several", entry.RenderMessage() + string.Join(" ", entry.Properties));
+
+        await Post(admin, "/api/admin/moderate", new ModerateInput(member, "restore"));
+        Assert.Equal(HttpStatusCode.OK, (await Post(anon, "/auth/firebase", new FirebaseLoginInput("sanctioned-google"))).StatusCode);
+
+        // A suspension ends on its own once its period is over.
+        await Post(admin, path, new SanctionInput(SanctionKind.Suspend, 7, "Spam links."));
+        await RefusedSignIn(anon);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VeganAdda.Web.Data.CommunityDb>();
+            var sanction = db.MemberSanctions.Single(s => s.AccountId == member);
+            sanction.Until = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.OK, (await Post(anon, "/auth/firebase", new FirebaseLoginInput("sanctioned-google"))).StatusCode);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VeganAdda.Web.Data.CommunityDb>();
+            Assert.False(db.Accounts.Single(a => a.Id == member).Suspended);
+            Assert.False(db.MemberSanctions.Any(s => s.AccountId == member));
+        }
+    }
+
     async Task<HttpResponseMessage> PostAllowFailure(HttpClient c, string path, object body)
     {
         var token = await c.GetFromJsonAsync<Csrf>("/api/csrf");
@@ -1065,7 +1193,7 @@ public class HttpTests : IDisposable
         AssertLifecycleSeen("MemberBlocked", a, a);
         AssertLifecycleSeen("MemberUnblocked", a, a);
 
-        await Post(ad, "/api/admin/moderate", new ModerateInput(b, "suspend"));
+        await Post(ad, $"/api/admin/members/{b}/sanction", new SanctionInput(SanctionKind.Suspend, 7, "Private sanction reason"));
         await Post(ad, "/api/admin/moderate", new ModerateInput(b, "restore"));
         AssertLifecycleSeen("MemberSuspended", b, admin);
         AssertLifecycleSeen("MemberRestored", b, admin);
@@ -1129,6 +1257,7 @@ public class HttpTests : IDisposable
         {
             "good-google" => new("test-google-uid", "Test Member", "google.com"),
             "profile-google" => new("profile-phone-uid", "Test Member", "google.com"),
+            "sanctioned-google" => new("sanctioned-uid", "Sanctioned Member", "google.com"),
             "phone-proof" => new("phone-only-uid", "", "phone", "+12025550105", DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
             "stale-phone-proof" => new("phone-only-uid", "", "phone", "+12025550105", DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeSeconds()),
             "other-provider" => new("test-other-uid", "Other Provider", "password"),

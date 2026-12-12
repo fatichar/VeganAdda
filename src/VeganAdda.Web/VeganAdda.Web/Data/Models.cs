@@ -12,7 +12,7 @@ public class Account
     public string Subject { get; set; } = "";
     /// <summary>Account display name.</summary>
     public string Name { get; set; } = "";
-    /// <summary>Whether sign-in is suspended.</summary>
+    /// <summary>Whether sign-in is blocked, by a timed suspension or a ban (see MemberSanction). Every visibility rule reads this flag.</summary>
     public bool Suspended { get; set; }
     /// <summary>Whether the member has admin access.</summary>
     public bool Admin { get; set; }
@@ -281,6 +281,8 @@ public class Report
     public string? Screenshot { get; set; }
     /// <summary>Whether moderation resolved the report.</summary>
     public bool Resolved { get; set; }
+    /// <summary>Whether moderation closed the report as unfounded, without taking action.</summary>
+    public bool Dismissed { get; set; }
     /// <summary>Report submission time.</summary>
     public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
     /// <summary>Time the report was resolved.</summary>
@@ -296,6 +298,42 @@ public class ReportMessage
     public string Message { get; set; } = "";
     public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
 }
+/// <summary>Why and until when a member is blocked. Present while Account.Suspended is set; legacy suspensions may lack one.</summary>
+public class MemberSanction
+{
+    public Guid AccountId { get; set; }
+    /// <summary>Whether this is a permanent ban rather than a timed suspension.</summary>
+    public bool Banned { get; set; }
+    /// <summary>Start of this sanction; identifies it for notices and appeals.</summary>
+    public DateTimeOffset Since { get; set; }
+    /// <summary>When a suspension ends; null for bans.</summary>
+    public DateTimeOffset? Until { get; set; }
+    /// <summary>Reason shown to the member.</summary>
+    public string Reason { get; set; } = "";
+}
+/// <summary>A suspended or banned member's single appeal against one sanction.</summary>
+public class SanctionAppeal
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid AccountId { get; set; }
+    /// <summary>The sanction's start time, matching Account.SuspendedAt when the appeal was filed.</summary>
+    public DateTimeOffset SanctionedAt { get; set; }
+    public string Message { get; set; } = "";
+    public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
+    public bool Resolved { get; set; }
+}
+/// <summary>Outbox row for the email telling a member about their suspension or ban.</summary>
+public class SanctionNotice
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid AccountId { get; set; }
+    public DateTimeOffset SanctionedAt { get; set; }
+    public SanctionNoticeStatus Status { get; set; }
+    public int Attempts { get; set; }
+    public Guid? LeaseId { get; set; }
+    public DateTimeOffset AvailableAt { get; set; } = DateTimeOffset.UtcNow;
+}
+public enum SanctionNoticeStatus { Queued = 0, Sent = 1, Skipped = 2, Failed = 3, Unconfirmed = 4 }
 /// <summary>Attribution of a new member to their referrer.</summary>
 public class Referral
 {
@@ -384,6 +422,9 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
     public DbSet<Attendance> Attendance => Set<Attendance>();
     public DbSet<Saved> Saved => Set<Saved>();
     public DbSet<ReportMessage> ReportMessages => Set<ReportMessage>();
+    public DbSet<MemberSanction> MemberSanctions => Set<MemberSanction>();
+    public DbSet<SanctionAppeal> SanctionAppeals => Set<SanctionAppeal>();
+    public DbSet<SanctionNotice> SanctionNotices => Set<SanctionNotice>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<VerifiedProfilePhone> ProfilePhones => Set<VerifiedProfilePhone>();
@@ -444,6 +485,14 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         b.Entity<ReportMessage>().HasOne<Account>().WithMany().HasForeignKey(x => x.AdminId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<ReportMessage>().HasIndex(x => new { x.ReportId, x.FromTeam, x.RequestId }).IsUnique();
         b.Entity<ReportMessage>().HasIndex(x => new { x.ReportId, x.Created, x.Id });
+        b.Entity<MemberSanction>().HasKey(x => x.AccountId);
+        b.Entity<MemberSanction>().HasOne<Account>().WithOne().HasForeignKey<MemberSanction>(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<MemberSanction>().HasIndex(x => new { x.Banned, x.Until });
+        b.Entity<SanctionAppeal>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<SanctionAppeal>().HasIndex(x => new { x.AccountId, x.SanctionedAt }).IsUnique();
+        b.Entity<SanctionAppeal>().HasIndex(x => new { x.Resolved, x.Created });
+        b.Entity<SanctionNotice>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<SanctionNotice>().HasIndex(x => new { x.Status, x.AvailableAt });
         b.Entity<Report>().HasIndex(x => new { x.ReporterId, x.Created, x.Id });
         b.Entity<Report>().HasOne<Account>().WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<Report>().HasOne<Account>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.SetNull);
@@ -495,6 +544,8 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         b.Entity<ChatKeyRepair>().HasKey(x => x.KeyId);
         b.Entity<ChatKeyRepair>().Property(x => x.KeyId).HasMaxLength(32);
         b.Entity<ReportMessage>().Property(x => x.Message).HasMaxLength(ReportReplyInput.MaxLength);
+        b.Entity<SanctionAppeal>().Property(x => x.Message).HasMaxLength(SanctionAppealInput.MaxLength);
+        b.Entity<MemberSanction>().Property(x => x.Reason).HasMaxLength(SanctionInput.MaxReasonLength);
         b.Entity<Report>().Property(r => r.Details).HasMaxLength(1000).HasDefaultValue("");
         b.Entity<Profile>().Property(x => x.Gender).HasMaxLength(40).HasDefaultValue("");
         b.Entity<VerifiedProfilePhone>().HasKey(x => x.ProfileId);

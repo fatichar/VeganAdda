@@ -8,14 +8,14 @@ public enum LifecycleEvent
     // Member verification requests and verified-vegan referral responses.
     VerificationRequested, VerificationWithdrawn, VerificationReferralConfirmed, VerificationReferralDeclined,
     // Administrator actions on an account (actor is the administrator).
-    MemberSuspended, MemberRestored, AdminGranted, AdminRevoked, ModeratorGranted, ModeratorRevoked,
+    MemberSuspended, MemberBanned, MemberRestored, SanctionAppealed, SanctionAppealUpheld, AdminGranted, AdminRevoked, ModeratorGranted, ModeratorRevoked,
     ProfileFeatured, ProfileUnfeatured, TestProfileMarked, TestProfileCleared, ProfileChangesRequested,
     // Safety. Blocks record only the member who acted, never whom they blocked.
     MemberReported, MemberBlocked, MemberUnblocked,
     // Connections record only the member who acted, never the other member.
     ConnectionRequested, ConnectionAccepted, ConnectionDeclined, ConnectionCancelled, ConnectionRemoved,
     // Subject-scoped transitions (see RecordSubject).
-    ReportResolved, ReportReplied, EventSubmitted, EventApproved, EventRejected, EventCreated, EventUpdated, EventPublished, EventUnpublished
+    ReportResolved, ReportDismissed, ReportReplied, EventSubmitted, EventApproved, EventRejected, EventCreated, EventUpdated, EventPublished, EventUnpublished
 }
 
 // Record committed transitions only. Never pass profile content, message content, report details,

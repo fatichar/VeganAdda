@@ -407,7 +407,8 @@ public class CommunityTests(DatabaseFixture f)
         var admin=await f.Member(admin:true); var user=await f.Member(pub:false);
         Assert.Equal(403,(await Assert.ThrowsAsync<ApiException>(()=>f.Call(user,"admin"))).Status);
         Assert.Equal(400,(await Assert.ThrowsAsync<ApiException>(()=>f.Call(admin,"admin/moderate",new ModerateInput(user,"feature"),"POST"))).Status);
-        await f.Call(admin,"admin/moderate",new ModerateInput(user,"suspend"),"POST");
+        Assert.Equal(400,(await Assert.ThrowsAsync<ApiException>(()=>f.Call(admin,"admin/moderate",new ModerateInput(user,"suspend"),"POST"))).Status);
+        await f.Feature<VeganAdda.Web.Features.Moderation.SanctionService, Ok>(admin, s => s.Sanction(user, new SanctionInput(SanctionKind.Suspend, 7, "Spam")));
         Assert.Equal(403,(await Assert.ThrowsAsync<ApiException>(()=>f.Call(user,"session"))).Status);
         Assert.Equal(404,(await Assert.ThrowsAsync<ApiException>(()=>f.Call(admin,"people/"+user))).Status);
     }

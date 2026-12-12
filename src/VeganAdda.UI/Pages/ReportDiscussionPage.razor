@@ -41,7 +41,7 @@
         <article class="card">
             <div class="section-heading">
                 <h2>@discussion.Report.Reason</h2>
-                <span class="badge">@(discussion.Report.Resolved ? "Reviewed" : "Needs review")</span>
+                <span class="badge">@(discussion.Report.Dismissed ? "Dismissed" : discussion.Report.Resolved ? "Reviewed" : "Needs review")</span>
             </div>
             <p>Submitted @Date(discussion.Report.Created)</p>
             @if (AsAdmin) { <p>Reporter <strong>@discussion.Reporter</strong></p> }

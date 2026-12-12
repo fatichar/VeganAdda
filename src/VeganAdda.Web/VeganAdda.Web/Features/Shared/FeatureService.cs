@@ -29,7 +29,8 @@ public abstract class FeatureService(FeatureContext context)
     protected async Task<Account> User(bool admin = false, bool moderator = false, bool allowIncomplete = false)
     {
         var u = await db.Accounts.SingleOrDefaultAsync(x => x.Id == Viewer) ?? throw new ApiException(401, "Sign in to continue.");
-        if (u.Suspended) throw new ApiException(403, "Your account is suspended. Contact the community team for help.");
+        if (await VeganAdda.Web.Features.Moderation.SanctionService.BlockedMessage(db, u) is { } blocked)
+            throw new ApiException(403, blocked + " Sign in again to see why or to appeal.");
         if (!allowIncomplete && !admin && !(moderator && u.Admin) && !await db.Profiles.Where(BasicProfile.Complete).AnyAsync(x => x.Id == u.Id))
             throw new ApiException(409, "Complete your basic profile first to use VeganAdda.");
         if (admin && !u.Admin) throw Denied();

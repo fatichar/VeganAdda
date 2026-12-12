@@ -129,8 +129,14 @@
 .report-parties div { min-width: 0; }
 .report-parties dt { color: var(--muted); font-size: .82rem; }
 .report-parties dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.report-parties dd ::deep a { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .report-details { margin-top: 12px; border-top: 1px solid var(--line); }
 .report-details summary { width: fit-content; padding: 12px 4px; color: var(--green); font-weight: 600; cursor: pointer; }
 .report-details h3 { margin: 8px 0; }
 .report-details:not([open]) .report-collapse, .report-details[open] .report-expand { display: none; }
 .report-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-appeals { display: grid; gap: 12px; margin-bottom: 24px; }
+.admin-appeals h2, .admin-reports-title { font-size: 1.3rem; margin: 0; }
+.admin-appeal h3 { font-size: 1.1rem; margin: 0; }
+.admin-appeal h4 { margin: 8px 0 0; font-size: .9rem; }
+.appeal-text { white-space: pre-wrap; overflow-wrap: anywhere; }

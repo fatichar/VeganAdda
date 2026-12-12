@@ -11,7 +11,7 @@ using VeganAdda.Web.Services;
 
 namespace VeganAdda.Web.Features.Moderation;
 
-public sealed class ModerationService(FeatureContext context, ReferralTrust trust, EventsService eventService, LifecycleEvents lifecycle, ActivityRecorder activity, VerificationService verification, IProfileReminderEmailSender emailSender, ProfileReminderService reminders) : FeatureService(context)
+public sealed class ModerationService(FeatureContext context, ReferralTrust trust, EventsService eventService, LifecycleEvents lifecycle, ActivityRecorder activity, VerificationService verification, IProfileReminderEmailSender emailSender, ProfileReminderService reminders, SanctionService sanctions) : FeatureService(context)
 {
     private IQueryable<Profile> ReviewableProfiles() => VerificationReview.Awaiting(db);
 
@@ -45,7 +45,11 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
                             : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Body).FirstOrDefault(),
                         r.ForumPostId == null
                             ? db.ForumThreads.Where(t => t.Id == r.ForumThreadId).Select(t => t.Images).FirstOrDefault()
-                            : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Images).FirstOrDefault())))
+                            : db.ForumPosts.Where(p => p.Id == r.ForumPostId && p.ThreadId == r.ForumThreadId).Select(p => p.Images).FirstOrDefault()),
+                    r.ReporterId,
+                    r.ReporterId != null && db.Profiles.Any(p => p.Id == r.ReporterId),
+                    r.SubjectId != null && db.Profiles.Any(p => p.Id == r.SubjectId),
+                    r.Dismissed))
                 .ToListAsync()
             : [];
         var members = db.Accounts.AsQueryable();
@@ -63,18 +67,20 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         var membersPage = section == "Members" ? Math.Min(page, Math.Max(1, (membersTotal + pageSize - 1) / pageSize)) : 1;
         var accounts = section == "Members" ? await SortMembers(members, memberSort)
             .Skip((membersPage - 1) * pageSize).Take(pageSize).ToListAsync() : [];
+        var sanctionDetails = await sanctions.For(accounts.Where(a => a.Suspended).Select(a => a.Id).ToList());
         var people = new List<AdminPerson>();
         foreach (var a in accounts)
         {
             var profile = await db.Profiles.FindAsync(a.Id);
-            people.Add(new(a.Id, a.Name, a.Suspended, profile?.Public ?? false, profile?.Featured ?? false, profile?.VeganVerified ?? false, profile?.TestProfile ?? false, a.Moderator, profile?.IsVegan, profile != null, a.Admin, BasicProfile.IsComplete(profile), profile?.Photo ?? ""));
+            people.Add(new(a.Id, a.Name, a.Suspended, profile?.Public ?? false, profile?.Featured ?? false, profile?.VeganVerified ?? false, profile?.TestProfile ?? false, a.Moderator, profile?.IsVegan, profile != null, a.Admin, BasicProfile.IsComplete(profile), profile?.Photo ?? "", sanctionDetails.GetValueOrDefault(a.Id)?.Banned == true, sanctionDetails.GetValueOrDefault(a.Id)?.Until));
         }
         var profilesTotal = await ReviewableProfiles().CountAsync();
         var profiles = await ReviewableProfiles().OrderBy(p => p.Name).ThenBy(p => p.Id).Take(pageSize).ToListAsync();
         var pendingProfiles = new List<ProfileReview>();
         foreach (var profile in profiles) pendingProfiles.Add(await ProfileReviewDto(profile));
         var activePage = section == "Events" ? eventsPage : section == "Reports" ? reportsPage : membersPage;
-        return new AdminData(events, reports, people, pendingProfiles, eventsTotal, reportsTotal, membersTotal, profilesTotal, activePage, pageSize, emailSender.IsConfigured);
+        var appeals = section == "Reports" ? await sanctions.OpenAppeals() : null;
+        return new AdminData(events, reports, people, pendingProfiles, eventsTotal, reportsTotal, membersTotal, profilesTotal, activePage, pageSize, emailSender.IsConfigured, appeals);
     }
 
     private IQueryable<Account> SortMembers(IQueryable<Account> members, string sort)
@@ -179,9 +185,14 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         if (input.Action == "remove-vegan-verification") return await ReviewProfile(new(input.Id, false, "Vegan verification removed by an administrator."));
         var affected = new HashSet<Guid> { input.Id };
         if (input.Action == "remove-forum-post") return await RemoveReportedForumPost(input.Id, me.Id);
-        if (input.Action == "resolve")
+        var reportAction = input.Action is "resolve" or "dismiss";
+        if (reportAction)
         {
-            var report = await db.Reports.FindAsync(input.Id) ?? throw Missing(); report.Resolved = true; report.ResolvedAt = DateTimeOffset.UtcNow;
+            var report = await db.Reports.FindAsync(input.Id) ?? throw Missing();
+            var dismiss = input.Action == "dismiss";
+            if (report.Resolved && report.Dismissed == dismiss) return new Ok();
+            if (report.Resolved) throw new ApiException(409, report.Dismissed ? "This report was already dismissed." : "This report was already reviewed.");
+            report.Resolved = true; report.Dismissed = dismiss; report.ResolvedAt = DateTimeOffset.UtcNow;
         }
         else
         {
@@ -197,7 +208,8 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
                 u.Moderator = appoint ? false : u.Moderator;
                 Notice(u.Id, appoint ? "admin-appointed" : "admin-revoked", appoint ? "You have been appointed as a VeganAdda administrator." : "Your VeganAdda administrator access has been revoked.", appoint ? "/admin" : "/");
             }
-            else if (input.Action is "suspend" or "restore") u.Suspended = input.Action == "suspend";
+            else if (input.Action == "suspend") throw new ApiException(400, "Choose a suspension length or a ban, and give the member a reason.");
+            else if (input.Action == "restore") { u.Suspended = false; await sanctions.Restore(u.Id); }
             else if (input.Action is "grant-moderator" or "revoke-moderator")
             {
                 if (u.Admin) throw new ApiException(409, "Administrators already have profile review access.");
@@ -219,7 +231,7 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
             else throw Missing();
         }
         await db.SaveChangesAsync();
-        if (input.Action == "resolve") lifecycle.RecordSubject(LifecycleEvent.ReportResolved, "report", input.Id, me.Id);
+        if (reportAction) lifecycle.RecordSubject(input.Action == "dismiss" ? LifecycleEvent.ReportDismissed : LifecycleEvent.ReportResolved, "report", input.Id, me.Id);
         else lifecycle.Record(ModerationEvent(input.Action), input.Id, me.Id);
         affected.UnionWith(await db.Accounts.Where(a => a.Admin && !a.Suspended).Select(a => a.Id).ToListAsync()); await changes.Changed(affected.ToArray()); return new Ok();
     }

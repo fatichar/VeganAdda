@@ -1,0 +1,7 @@
+.sanction-form { display: grid; gap: 8px; margin-top: 12px; padding: 16px; border: 1px solid var(--error-100); border-radius: var(--r-control); background: var(--error-50); }
+.sanction-form h3 { margin: 0; }
+.sanction-form fieldset { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; border: 0; }
+.sanction-form fieldset label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.sanction-form select { justify-self: start; }
+.sanction-form textarea { width: 100%; box-sizing: border-box; }
+.sanction-form p { margin: 0; }
