@@ -222,6 +222,8 @@
         var saved = Cookie<SavedView>(ViewCookie);
         var filters = saved != null && saved.Account == Session.Id.ToString() ? saved.View : null;
         if (filters != null) ApplyFilters(filters);
+        // The cookie outlives the tab (and PWA relaunches), so each launch shuffles afresh.
+        seed = Random.Shared.Next(1, int.MaxValue);
         var place = filters ?? Cookie<DiscoveryInput>(PlaceCookie);
         // No cookie yet (first visit after upgrading) or a nearby search: the browser restores it.
         if (place == null || place.RadiusKm != null) return false;
