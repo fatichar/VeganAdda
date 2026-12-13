@@ -435,7 +435,7 @@ public class HttpTests : IDisposable
                 navigation = "navigate", standalone = true, worker = 0, firstByte = 2400, html = 2500, serverRender = 812,
                 serverReads = 3, serverReadsMs = 640, firstPaint = 2600, blazorStart = 2700, files = 61, networkFiles = 0,
                 networkKb = 0, duplicateFiles = 0, slowestFile = 90, downloads = 4100, runtime = 8800, interactive = marker,
-                content = 9900_000, contentApi = 350, deviceMemory = 4.0, cores = 8, page = "/people/private"
+                content = 9900_000, contentApi = 350, deviceMemory = 4.0, cores = 8, fullScreen = 3000, blockedTaps = 2, page = "/people/private"
             }
         });
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -445,6 +445,8 @@ public class HttpTests : IDisposable
         Assert.Equal(812, ((ScalarValue)entry.Properties["StartupServerRenderMs"]).Value);
         Assert.Equal(true, ((ScalarValue)entry.Properties["StartupStandalone"]).Value);
         Assert.Equal(600_000, ((ScalarValue)entry.Properties["StartupContentMs"]).Value);
+        Assert.Equal(3000, ((ScalarValue)entry.Properties["StartupFullScreenMs"]).Value);
+        Assert.Equal(2, ((ScalarValue)entry.Properties["StartupBlockedTaps"]).Value);
         Assert.DoesNotContain("private", entry.RenderMessage());
         var safe = Assert.IsType<LogEvent>(SafeOperationalLogSink.Sanitize(entry));
         Assert.True(safe.Properties.ContainsKey("StartupDownloadsMs"));

@@ -5,14 +5,19 @@
 // several times. Here each file gets longer pauses between attempts and a stalled
 // download is abandoned and tried again. A page left over from an earlier release
 // asks for files that no longer exist, and only a fresh page knows the new names,
-// so it reloads itself. The loading screen stays up throughout, so nobody sees a
-// page that looks ready but doesn't respond.
+// so it reloads itself. Until the app responds, the server-rendered page shows under
+// a clear guard with a progress bar: taps are caught and answered with "Starting…".
+// If start-up takes more than a few seconds, or anything goes wrong, the guard becomes
+// the full loading screen with its messages, so a page that looks ready but doesn't
+// respond never lasts more than that.
 // Every start-up is reported to the server logs with its outcome, counts, the file
 // involved and how long each step took, never the page or the member.
 (() => {
     const retryDelays = [1000, 3000, 6000];
     // Long enough for the largest file on a slow 3G connection.
     const stallMs = 30000;
+    // The guard becomes the full loading screen after this long (app.css does the same without this script).
+    const fullMs = 3000;
     const slowMs = 8000;
     const stuckMs = 45000;
     const reloadsKey = 'veganadda-startup-reloads';
@@ -24,6 +29,7 @@
     let retries = 0;
     const startedAt = Date.now();
     const reported = new Set();
+    let blockedTaps = 0;
     // Milliseconds since the page started loading, when each step of start-up finished.
     const marks = {};
 
@@ -44,7 +50,7 @@
 
     // What the browser measured about this page load, as whole milliseconds and counts only.
     function phases() {
-        const result = { ...marks };
+        const result = { ...marks, blockedTaps };
         try {
             const performance = window.performance;
             const entries = type => performance?.getEntriesByType?.(type) ?? [];
@@ -101,10 +107,18 @@
     const fileName = url => String(url).split('?')[0].split('/').pop();
 
     const screen = () => document.querySelector('[data-startup-screen]');
+    // Turns the guard into the full loading screen.
+    function full() {
+        const guard = screen();
+        if (!guard || guard.dataset.full) return;
+        guard.dataset.full = 'true';
+        mark('fullScreen');
+    }
     function say(text, offerReload, stopped = false) {
         const status = document.querySelector('[data-startup-status]');
         const reload = document.querySelector('[data-startup-reload]');
         if (!screen() || !status) return;
+        full();
         status.textContent = text;
         // The loading screen's CSS also shows it after a minute, in case this script never ran.
         if (offerReload && reload) reload.dataset.shown = 'true';
@@ -174,6 +188,13 @@
         }
     }
 
+    // A tap on the page before it responds says why nothing happened.
+    screen()?.addEventListener?.('pointerdown', () => {
+        blockedTaps++;
+        const guard = screen();
+        if (guard) guard.dataset.tapped = 'true';
+    });
+    window.setTimeout(full, fullMs);
     window.setTimeout(() => say('Still loading. Your connection seems slow.', false), slowMs);
     window.setTimeout(() => {
         if (!screen()) return;
