@@ -28,7 +28,8 @@ export function savePlace(place) {
     setCookie(placeCookie, { country: place.country, state: place.state, city: place.city }, true);
 }
 export function saveDiscoverViewCookie(account, state) {
-    setCookie(viewCookie, { account: account || 'visitor', view: state }, false);
+    // The shuffle seed stays with the tab; the server picks a new one per launch.
+    setCookie(viewCookie, { account: account || 'visitor', view: { ...state, seed: 0 } }, false);
 }
 export function openPanel(panel) {
     trigger = document.activeElement;

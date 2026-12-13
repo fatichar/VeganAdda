@@ -529,6 +529,46 @@ public class HttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Discover_shuffles_afresh_on_each_launch_even_with_a_saved_view_cookie()
+    {
+        var viewer = await f.Member();
+        var city = "Shuffle" + Guid.NewGuid().ToString("N")[..8];
+        var names = new List<string>();
+        for (var i = 0; i < 8; i++)
+        {
+            var member = await f.Member();
+            var name = $"Shuffled{i} " + Guid.NewGuid().ToString("N")[..8];
+            names.Add(name);
+            await using var db = f.Db();
+            var profile = await db.Profiles.SingleAsync(p => p.Id == member);
+            profile.City = city; profile.Name = name;
+            await db.SaveChangesAsync();
+        }
+        // A view cookie saved before the fix still carries a seed; it must not pin the order.
+        var view = Uri.EscapeDataString(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            account = viewer.ToString(),
+            view = new { sort = "random", seed = 7, city, genders = Array.Empty<string>() }
+        }));
+        async Task<string> Order()
+        {
+            using var client = Client(viewer);
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+            request.Headers.Accept.ParseAdd("text/html");
+            request.Headers.Add("Cookie", $"veganadda-discover-view={view}");
+            using var response = await client.SendAsync(request);
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.All(names, name => Assert.Contains(name, html));
+            return string.Join(",", names.OrderBy(name => html.IndexOf(name, StringComparison.Ordinal)));
+        }
+
+        var first = await Order();
+        var orders = new List<string>();
+        for (var i = 0; i < 4; i++) orders.Add(await Order());
+        Assert.Contains(orders, order => order != first);
+    }
+
+    [Fact]
     public async Task Start_up_reports_have_their_own_rate_limit_that_leaves_sign_in_alone()
     {
         // A member of its own, so no other test shares these budgets.
