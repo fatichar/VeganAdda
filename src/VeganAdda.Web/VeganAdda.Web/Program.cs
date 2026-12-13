@@ -59,7 +59,12 @@ builder.Services.AddSingleton(s => ChatEncryption.LoadForHost(
     s.GetRequiredService<IConfiguration>(), s.GetRequiredService<IWebHostEnvironment>()));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IActor, HttpActor>(); builder.Services.AddCommunityFeatures();
-builder.Services.AddScoped(s => VeganAdda.Web.Client.PrerenderedReads.Recording(s.GetRequiredService<Microsoft.AspNetCore.Components.PersistentComponentState>()));
+builder.Services.AddScoped(s =>
+{
+    var http = s.GetRequiredService<IHttpContextAccessor>();
+    return VeganAdda.Web.Client.PrerenderedReads.Recording(s.GetRequiredService<Microsoft.AspNetCore.Components.PersistentComponentState>(),
+        (path, elapsed) => PageTimings.Of(http.HttpContext)?.Read(path, elapsed));
+});
 builder.Services.AddScoped<ICommunityApi, ServerApi>();
 builder.Services.AddScoped<ServerFeatures>();
 builder.Services.AddScoped<VeganAdda.UI.PrivateReplyDraft>();
@@ -150,6 +155,8 @@ var app = builder.Build();
 var diagnosticLog = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("VeganAdda.Web.Hosting");
 app.UseForwardedHeaders();
 app.UseSerilogRequestLogging(RequestLogging.Configure);
+// Times server-rendered pages for the request log and, through Server-Timing, the browser's start-up report.
+app.Use((ctx, next) => { if (PageTimings.IsPage(ctx.Request)) PageTimings.Begin(ctx); return next(); });
 if (dev) app.UseWebAssemblyDebugging(); else { app.UseHsts(); app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/health"), branch => branch.UseHttpsRedirection()); }
 app.Use(async (ctx, next) =>
 {

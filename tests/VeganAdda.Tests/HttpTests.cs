@@ -423,6 +423,68 @@ public class HttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_up_reports_log_each_step_and_drop_values_out_of_range()
+    {
+        using var client = Client();
+        var marker = Random.Shared.Next(100_000, 200_000);
+        var response = await client.PostAsJsonAsync("/api/startup-reports", new
+        {
+            outcome = "ok", seconds = 5, retries = 0, reloads = 0, connection = "4g",
+            phases = new
+            {
+                navigation = "navigate", standalone = true, worker = 0, firstByte = 2400, html = 2500, serverRender = 812,
+                serverReads = 3, serverReadsMs = 640, firstPaint = 2600, blazorStart = 2700, files = 61, networkFiles = 0,
+                networkKb = 0, duplicateFiles = 0, slowestFile = 90, downloads = 4100, runtime = 8800, interactive = marker,
+                content = 9900_000, contentApi = 350, deviceMemory = 4.0, cores = 8, page = "/people/private"
+            }
+        });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var entry = Assert.Single(logs.Events, e => e.Properties.GetValueOrDefault("StartupInteractiveMs") is ScalarValue { Value: int ms } && ms == marker);
+        Assert.Equal(LogEventLevel.Information, entry.Level);
+        Assert.Equal("ok", ((ScalarValue)entry.Properties["StartupOutcome"]).Value);
+        Assert.Equal(812, ((ScalarValue)entry.Properties["StartupServerRenderMs"]).Value);
+        Assert.Equal(true, ((ScalarValue)entry.Properties["StartupStandalone"]).Value);
+        Assert.Equal(600_000, ((ScalarValue)entry.Properties["StartupContentMs"]).Value);
+        Assert.DoesNotContain("private", entry.RenderMessage());
+        var safe = Assert.IsType<LogEvent>(SafeOperationalLogSink.Sanitize(entry));
+        Assert.True(safe.Properties.ContainsKey("StartupDownloadsMs"));
+
+        // A navigation type the browser should never send is not passed through.
+        var odd = Random.Shared.Next(200_001, 300_000);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/startup-reports",
+            new { outcome = "ok", seconds = 1, phases = new { navigation = "/people/private", interactive = odd } })).StatusCode);
+        Assert.Equal("unknown", ((ScalarValue)Assert.Single(logs.Events, e => e.Properties.GetValueOrDefault("StartupInteractiveMs") is ScalarValue { Value: int ms } && ms == odd).Properties["StartupNavigation"]).Value);
+    }
+
+    [Fact]
+    public async Task Pages_tell_the_browser_and_the_external_log_how_long_they_took_to_render()
+    {
+        using var client = Client();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/forum");
+        request.Headers.Accept.ParseAdd("text/html");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var timing = string.Join(",", response.Headers.GetValues("Server-Timing"));
+        Assert.Matches(@"^render;dur=\d+\.\d, reads;dur=\d+\.\d;desc=""[1-9]\d*""$", timing);
+
+        // The request log is written once the response completes, which can be just after the client has it.
+        LogEvent? entry = null;
+        for (var i = 0; i < 50 && entry == null; i++)
+        {
+            entry = logs.Events.LastOrDefault(e => e.Properties.GetValueOrDefault("RequestKind") is ScalarValue { Value: "page" }
+                && e.Properties.GetValueOrDefault("RequestPath") is ScalarValue { Value: "/forum" });
+            if (entry == null) await Task.Delay(20);
+        }
+        var safe = Assert.IsType<LogEvent>(SafeOperationalLogSink.Sanitize(Assert.IsType<LogEvent>(entry)));
+        Assert.Matches("^[a-z-]+$", (string)((ScalarValue)safe.Properties["PageSlowestRead"]).Value!);
+        Assert.True(safe.Properties["PageReads"] is ScalarValue { Value: int reads } && reads > 0);
+
+        // Static files and API calls carry no page timing.
+        using var api = await client.GetAsync("/api/auth/config");
+        Assert.False(api.Headers.Contains("Server-Timing"));
+    }
+
+    [Fact]
     public async Task Start_up_reports_have_their_own_rate_limit_that_leaves_sign_in_alone()
     {
         // A member of its own, so no other test shares these budgets.

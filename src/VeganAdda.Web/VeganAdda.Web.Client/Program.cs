@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.JSInterop;
 using VeganAdda.Contracts;
 using VeganAdda.Web.Client;
 
@@ -21,4 +22,7 @@ builder.Services.AddScoped<IProfilesApi>(s => s.GetRequiredService<BrowserFeatur
 builder.Services.AddScoped<ICommunityApi>(s => s.GetRequiredService<BrowserApi>());
 builder.Services.AddScoped<IPlatform, BrowserPlatform>();
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+// Start-up profiling: the runtime has loaded and the app's own code is running (see startup.js).
+try { ((IJSInProcessRuntime)host.Services.GetRequiredService<IJSRuntime>()).InvokeVoid("veganAddaStartup.mark", "runtime"); } catch (JSException) { }
+await host.RunAsync();

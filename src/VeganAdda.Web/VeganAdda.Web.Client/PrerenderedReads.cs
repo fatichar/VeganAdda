@@ -17,13 +17,15 @@ public sealed class PrerenderedReads
     private readonly Dictionary<string, Queue<string>> reads = new(StringComparer.Ordinal);
     private readonly Lock gate = new();
     private bool sealedForReplay;
+    private Action<string?, TimeSpan>? timed;
 
     private PrerenderedReads() { }
 
-    // Server prerender: record successful reads and write them into the page.
-    public static PrerenderedReads Recording(PersistentComponentState state)
+    // Server prerender: record successful reads and write them into the page. Each read's path and
+    // duration go to `timed`, so the server can report how long the page spent reading.
+    public static PrerenderedReads Recording(PersistentComponentState state, Action<string?, TimeSpan>? timed = null)
     {
-        var cache = new PrerenderedReads { sealedForReplay = true };
+        var cache = new PrerenderedReads { sealedForReplay = true, timed = timed };
         state.RegisterOnPersisting(() =>
         {
             lock (cache.gate)
@@ -47,7 +49,9 @@ public sealed class PrerenderedReads
 
     public async Task<T> Record<T>(string? key, Func<Task<T>> read)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var result = await read();
+        timed?.Invoke(key, System.Diagnostics.Stopwatch.GetElapsedTime(started));
         if (key != null)
         {
             var json = JsonSerializer.Serialize(result, Wire.Json);
