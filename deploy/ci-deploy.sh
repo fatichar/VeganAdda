@@ -19,7 +19,7 @@ if [[ -n "${UMAMI_SCRIPT_URL:-}" || -n "${UMAMI_WEBSITE_ID:-}" ]]; then
 fi
 ssh "${ssh_options[@]}" -p "$VPS_PORT" "$destination" \
   "test -d /opt/veganadda && test -r /opt/veganadda/.env && mkdir -p '$release'"
-scp "${ssh_options[@]}" -P "$VPS_PORT" compose.yaml deploy/backup.sh deploy/restore.sh deploy/rollout.sh deploy/check-ready.sh \
+scp "${ssh_options[@]}" -P "$VPS_PORT" compose.yaml deploy/backup.sh deploy/restore.sh deploy/rollout.sh deploy/check-ready.sh deploy/warm-up.sh \
   "$destination:$release/"
 scp "${ssh_options[@]}" -P "$VPS_PORT" "$analytics_env" "$destination:$release/analytics.env"
 # Token goes over SSH stdin, never in a remote command or persistent Docker config.
