@@ -126,6 +126,7 @@ html{scrollbar-width:none}html::-webkit-scrollbar{display:none}:root{font-size:1
 .request-actions { flex-shrink:0;border-top:1px solid var(--line);padding:14px 18px;background:var(--surface); }
 .request-actions .actions { gap:8px;flex-wrap:wrap; }
 .request-actions button,.request-actions .text-button { min-height:44px; }
+.chat-person { display:flex;align-items:center;gap:inherit;flex:1;min-width:0;color:inherit; }
 .chat-heading { flex:1;min-width:0; }
 .chat-heading h2 { overflow-wrap:anywhere; }
 .chat-menu { position:relative;flex-shrink:0; }
