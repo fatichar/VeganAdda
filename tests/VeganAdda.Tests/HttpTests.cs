@@ -569,6 +569,23 @@ public class HttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Chat_header_links_to_the_other_members_profile_until_they_are_blocked()
+    {
+        var a = await f.Member(); var b = await f.Member();
+        await f.Call(a, "connections", new ConnectionInput(b), "POST");
+        await f.Call(b, "connections/accept", new ConnectionInput(a), "POST");
+        var chat = "/messages/" + VeganAdda.Web.Features.Shared.FeatureService.Pair(a, b);
+        using var client = Client(a);
+        Assert.Contains($"<a class=\"chat-person\" href=\"/people/{b}\"", await client.GetStringAsync(chat));
+
+        // A blocked member's profile is hidden, so the header is no longer a link.
+        await f.Call(a, $"people/{b}/block", new { }, "POST");
+        var blocked = await client.GetStringAsync(chat);
+        Assert.Contains("<div class=\"chat-person\"", blocked);
+        Assert.DoesNotContain($"href=\"/people/{b}\"", blocked);
+    }
+
+    [Fact]
     public async Task Start_up_reports_have_their_own_rate_limit_that_leaves_sign_in_alone()
     {
         // A member of its own, so no other test shares these budgets.

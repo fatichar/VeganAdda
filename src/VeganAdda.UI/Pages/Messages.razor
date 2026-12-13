@@ -68,8 +68,14 @@ else
                 {
                     <div class="chat-header">
                         <a class="icon-button mobile-back" href="/messages" aria-label="Back to chats"><Icon Name="arrow_back" /></a>
-                        <Avatar Name="@(SelectedRequest?.Person.Name ?? Selected?.Name ?? "Conversation")" Photo="@(SelectedRequest?.Person.Photo ?? Selected?.Photo ?? "")" VeganVerified="@(SelectedRequest?.Person.VeganVerified ?? Selected?.VeganVerified ?? false)" />
-                        <div class="chat-heading"><h2>@(SelectedRequest?.Person.Name ?? Selected?.Name ?? "Conversation")</h2><small>@(Selected?.BlockedByMe == true ? "Member blocked" : SelectedRequest is { } currentRequest ? (currentRequest.Incoming ? "Connection request" : "Request sent") : Selected?.ReferralOnly == true ? "Vegan confirmation request" : messagePage.CanMessage ? "Connected" : "Messaging unavailable · history remains available")</small></div>
+                        @if (SelectedPersonId is { } profileId && Selected?.BlockedByMe != true)
+                        {
+                            <a class="chat-person" href="/people/@profileId">@ChatIdentity</a>
+                        }
+                        else
+                        {
+                            <div class="chat-person">@ChatIdentity</div>
+                        }
                         @if (SelectedPersonId is { } personId)
                         {
                             <div class="chat-menu" @ref="chatMenuElement" @onkeydown="MenuKeyDown">
@@ -221,6 +227,7 @@ else
     ConnectionItem? selectedRequest;
     ConnectionItem? SelectedRequest => selectedRequest;
     Guid? SelectedPersonId => SelectedRequest?.Person.Id ?? Selected?.PersonId;
+    RenderFragment ChatIdentity => @<text><Avatar Name="@(SelectedRequest?.Person.Name ?? Selected?.Name ?? "Conversation")" Photo="@(SelectedRequest?.Person.Photo ?? Selected?.Photo ?? "")" VeganVerified="@(SelectedRequest?.Person.VeganVerified ?? Selected?.VeganVerified ?? false)" /><div class="chat-heading"><h2>@(SelectedRequest?.Person.Name ?? Selected?.Name ?? "Conversation")</h2><small>@(Selected?.BlockedByMe == true ? "Member blocked" : SelectedRequest is { Incoming: true } ? "Connection request" : SelectedRequest is not null ? "Request sent" : Selected?.ReferralOnly == true ? "Vegan confirmation request" : messagePage?.CanMessage == true ? "Connected" : "Messaging unavailable · history remains available")</small></div></text>;
     RenderFragment RequestRow(ConnectionItem request) =>
         @<a class="conversation conversation-request @(request.Incoming ? "incoming-request" : "sent-request") @(request.Key == Key ? "selected" : "")" href="/messages/@request.Key" aria-current="@(request.Key == Key ? "page" : null)" @key="request.Key">
             <Avatar Name="@request.Person.Name" Photo="@request.Person.Photo" VeganVerified="@request.Person.VeganVerified" />
