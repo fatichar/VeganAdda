@@ -145,6 +145,7 @@ if [[ "$switch_ready" == true ]]; then
   docker compose up -d --no-deps --no-build --pull never --wait --wait-timeout 150 "$candidate"
   binding=$(docker compose port "$candidate" 8080)
   bash "$release/check-ready.sh" "$binding"
+  bash "$release/warm-up.sh" "$binding" || echo 'Warning: warm-up did not finish; continuing.' >&2
   [[ "$binding" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]]
   printf 'proxy_pass http://%s;\n' "$binding" > "$upstream_file.next"
   mv -f -- "$upstream_file.next" "$upstream_file"
@@ -158,6 +159,7 @@ else
   docker compose up -d --no-deps --no-build --pull never --wait --wait-timeout 150 web
   binding=$(docker compose port web 8080)
   bash "$release/check-ready.sh" "$binding"
+  bash "$release/warm-up.sh" "$binding" || echo 'Warning: warm-up did not finish; continuing.' >&2
 fi
 printf '%s\n' "$IMAGE_REF" > "$release/image-ref"
 ln -sfn -- "$release" "$root/current"
