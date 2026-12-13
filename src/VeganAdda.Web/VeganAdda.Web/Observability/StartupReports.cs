@@ -36,7 +36,10 @@ public sealed record StartupReportInput(string? Outcome, int Seconds, int Retrie
 /// rather than from the browser cache, totalling NetworkKb. DuplicateFiles were requested more than once.</param>
 /// <param name="Downloads">The last app file finished downloading.</param>
 /// <param name="Runtime">The .NET runtime had loaded and the app's Main began running.</param>
-/// <param name="Interactive">The first interactive render removed the loading screen.</param>
+/// <param name="FullScreen">The tap guard over the server-rendered page became the full loading screen,
+/// because start-up was slow or something went wrong. Missing when the page responded first.</param>
+/// <param name="BlockedTaps">Taps on the page before it could respond.</param>
+/// <param name="Interactive">The first interactive render removed the tap guard or loading screen.</param>
 /// <param name="Content">The page showed its main content, such as the first people on Discover.</param>
 /// <param name="ContentApi">The longest API request between Interactive and Content.</param>
 public sealed record StartupPhases(string? Navigation = null, bool? Standalone = null, int? Worker = null, int? Dns = null,
@@ -44,7 +47,7 @@ public sealed record StartupPhases(string? Navigation = null, bool? Standalone =
     int? ServerReads = null, int? FirstPaint = null, int? DomReady = null, int? BlazorStart = null, int? Files = null,
     int? NetworkFiles = null, int? NetworkKb = null, int? DuplicateFiles = null, int? SlowestFile = null, int? Downloads = null,
     int? Runtime = null, int? Interactive = null, int? Content = null, int? ContentApi = null, double? DeviceMemory = null,
-    int? Cores = null);
+    int? Cores = null, int? FullScreen = null, int? BlockedTaps = null);
 
 /// <summary>
 /// Records start-up reports so problems on members' phones show in the server logs. A report holds
@@ -100,13 +103,13 @@ public sealed partial class StartupReports(ILogger<StartupReports> logger, Endpo
             "{StartupNavigation} standalone {StartupStandalone}, worker {StartupWorkerMs}, dns {StartupDnsMs}, connect {StartupConnectMs}, first byte {StartupFirstByteMs}, html {StartupHtmlMs}, " +
             "server render {StartupServerRenderMs} with {StartupServerReads} reads taking {StartupServerReadsMs}, first paint {StartupFirstPaintMs}, dom ready {StartupDomReadyMs}, blazor start {StartupBlazorStartMs}, " +
             "{StartupFiles} files ({StartupNetworkFiles} from network, {StartupNetworkKb} KB, {StartupDuplicateFiles} duplicates, slowest {StartupSlowestFileMs}), downloads done {StartupDownloadsMs}, " +
-            "runtime started {StartupRuntimeMs}, interactive {StartupInteractiveMs}, content {StartupContentMs} (api {StartupContentApiMs}), memory {StartupDeviceMemoryGb} GB, cores {StartupCores}",
+            "runtime started {StartupRuntimeMs}, full loading screen {StartupFullScreenMs}, {StartupBlockedTaps} taps blocked, interactive {StartupInteractiveMs}, content {StartupContentMs} (api {StartupContentApiMs}), memory {StartupDeviceMemoryGb} GB, cores {StartupCores}",
             outcome, Math.Clamp(input.Seconds, 0, 3600), Math.Clamp(input.Retries, 0, 10000), Math.Clamp(input.Reloads, 0, 10),
             reason, file, connection, Browser(userAgent),
             p.Navigation is { } n && Navigations.Contains(n) ? n : "unknown", p.Standalone ?? false, Ms(p.Worker), Ms(p.Dns), Ms(p.Connect),
             Ms(p.FirstByte), Ms(p.Html), Ms(p.ServerRender), Count(p.ServerReads), Ms(p.ServerReadsMs), Ms(p.FirstPaint), Ms(p.DomReady),
             Ms(p.BlazorStart), Count(p.Files), Count(p.NetworkFiles), p.NetworkKb is { } kb ? Math.Clamp(kb, 0, 1_000_000) : (int?)null,
-            Count(p.DuplicateFiles), Ms(p.SlowestFile), Ms(p.Downloads), Ms(p.Runtime), Ms(p.Interactive), Ms(p.Content), Ms(p.ContentApi),
+            Count(p.DuplicateFiles), Ms(p.SlowestFile), Ms(p.Downloads), Ms(p.Runtime), Ms(p.FullScreen), Count(p.BlockedTaps), Ms(p.Interactive), Ms(p.Content), Ms(p.ContentApi),
             p.DeviceMemory is { } memory ? Math.Clamp(memory, 0, 1024) : (double?)null, Count(p.Cores));
         return true;
     }

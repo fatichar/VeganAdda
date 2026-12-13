@@ -8,8 +8,9 @@ const source = readFileSync(new URL('../src/VeganAdda.UI/wwwroot/startup.js', im
 // Runs startup.js against a fake page. Timers run only when the test asks, and
 // fetch answers from the list of responses given, one per call.
 function startup({ responses = [], storage = {}, interactive = false, startFails = false, now = 12345, blazor = true, entries = {}, awaitsContent = false, standalone = false } = {}) {
+    const guardListeners = {};
     const elements = {
-        '[data-startup-screen]': {},
+        '[data-startup-screen]': { dataset: {}, addEventListener: (name, callback) => { guardListeners[name] = callback; } },
         '[data-startup-status]': { textContent: 'Loading…' },
         '[data-startup-reload]': { dataset: {} },
         '[data-startup-spinner]': { hidden: false }
@@ -66,7 +67,8 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
     const content = () => window.veganAddaStartup.content();
     const mark = name => window.veganAddaStartup.mark(name);
     const leave = () => listeners.pagehide?.();
-    return { elements, statusTimers, fetches, load, storage, finish, sent, content, mark, leave, clock, get reloads() { return reloads; } };
+    const tap = () => guardListeners.pointerdown();
+    return { elements, statusTimers, tap, fetches, load, storage, finish, sent, content, mark, leave, clock, get reloads() { return reloads; } };
 }
 
 test('a file that fails to download is tried again, skipping the HTTP cache', async () => {
@@ -123,7 +125,8 @@ test('a runtime that fails to start reloads the page', async () => {
 
 test('a slow start says so, and a stuck one offers a reload', () => {
     const page = startup();
-    const [slow, stuck] = page.statusTimers;
+    const [full, slow, stuck] = page.statusTimers;
+    assert.equal(full.delay, 3000);
     assert.equal(slow.delay, 8000);
     slow.callback();
     assert.match(page.elements['[data-startup-status]'].textContent, /connection seems slow/);
@@ -181,7 +184,7 @@ test('a page that recovers after automatic reloads says so and clears the count'
 
 test('a stuck start-up is reported while the loading screen is up', () => {
     const page = startup();
-    page.statusTimers[1].callback();
+    page.statusTimers[2].callback();
     assert.deepEqual(page.sent().map(r => r.outcome), ['stuck']);
 });
 
@@ -232,7 +235,7 @@ test('the report says how long each step took, from the browser\'s own measureme
         blazorStart: 4200, downloads: 4200, runtime: 4200, interactive: 4200,
         navigation: 'navigate', worker: 0, dns: 20, connect: 100, firstByte: 2401, html: 2500, domReady: 2700,
         serverRender: 812, serverReadsMs: 640, serverReads: 3, firstPaint: 2600,
-        files: 2, duplicateFiles: 1, networkFiles: 1, networkKb: 3, slowestFile: 300,
+        files: 2, duplicateFiles: 1, networkFiles: 1, networkKb: 3, slowestFile: 300, blockedTaps: 0,
         standalone: true, deviceMemory: 4, cores: 8
     });
 });
@@ -268,4 +271,40 @@ test('content shown before start-up finished is ignored', () => {
     const page = startup();
     page.content();
     assert.equal(page.sent().length, 0);
+});
+
+test('the page shows under a guard that becomes the full loading screen after three seconds', () => {
+    const page = startup();
+    const guard = page.elements['[data-startup-screen]'];
+    assert.equal(guard.dataset.full, undefined);
+    page.statusTimers[0].callback();
+    assert.equal(guard.dataset.full, 'true');
+});
+
+test('any message shows the full loading screen at once', () => {
+    const page = startup();
+    const guard = page.elements['[data-startup-screen]'];
+    page.statusTimers[1].callback();
+    assert.equal(guard.dataset.full, 'true');
+    assert.match(page.elements['[data-startup-status]'].textContent, /connection seems slow/);
+});
+
+test('a tap before the app responds is caught, explained and counted', () => {
+    const page = startup({ now: 1500 });
+    const guard = page.elements['[data-startup-screen]'];
+    page.tap();
+    page.tap();
+    assert.equal(guard.dataset.tapped, 'true');
+    assert.equal(guard.dataset.full, undefined, 'a tap alone does not hide the page');
+    page.finish();
+    const [{ phases }] = page.sent();
+    assert.equal(phases.blockedTaps, 2);
+    assert.equal(phases.fullScreen, undefined);
+});
+
+test('the report says when the full loading screen appeared', () => {
+    const page = startup({ now: 3100 });
+    page.statusTimers[0].callback();
+    page.finish();
+    assert.equal(page.sent()[0].phases.fullScreen, 3100);
 });
