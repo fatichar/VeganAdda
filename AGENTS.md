@@ -60,3 +60,9 @@ Use the existing CI PostgreSQL service or local test instance; do not weaken tes
 For UI changes verify rendered behavior, not just compilation. Report real Firebase
 delivery, production rollout and load-test coverage separately. Do not deploy or
 write persistent agent memories unless requested.
+## Delivery
+
+Once a change is complete and verified, push it on its own branch, open a pull
+request against `master` without asking first, and watch it: fix CI failures
+and address review comments until it is merged or closed. Never push directly
+to `master`, and never approve or merge pull requests yourself.
