@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../src/VeganAdda.UI/wwwroot/startup.js', im
 
 // Runs startup.js against a fake page. Timers run only when the test asks, and
 // fetch answers from the list of responses given, one per call.
-function startup({ responses = [], storage = {}, interactive = false, startFails = false, now = 12345, blazor = true } = {}) {
+function startup({ responses = [], storage = {}, interactive = false, startFails = false, now = 12345, blazor = true, entries = {}, awaitsContent = false, standalone = false } = {}) {
     const elements = {
         '[data-startup-screen]': {},
         '[data-startup-status]': { textContent: 'Loading…' },
@@ -15,6 +15,9 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
         '[data-startup-spinner]': { hidden: false }
     };
     if (interactive) for (const key of Object.keys(elements)) delete elements[key];
+    if (awaitsContent) elements['[data-startup-awaits-content]'] = {};
+    const listeners = {};
+    const clock = { now };
     const timers = [];
     const fetches = [];
     let reloads = 0;
@@ -31,10 +34,12 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
         },
         location: { reload: () => { reloads++; } },
         navigator: {
-            connection: { effectiveType: '3g' },
+            connection: { effectiveType: '3g' }, deviceMemory: 4, hardwareConcurrency: 8,
             sendBeacon: (url, blob) => { reports.push({ url, blob }); return true; }
         },
-        performance: { now: () => now },
+        performance: { now: () => clock.now, getEntriesByType: type => entries[type] ?? [] },
+        matchMedia: query => ({ matches: standalone && query === '(display-mode: standalone)' }),
+        addEventListener: (name, callback) => { listeners[name] = callback; },
         MutationObserver: class { constructor(callback) { observer = callback; } observe() { } disconnect() { } },
         fetch: async (url, init) => {
             fetches.push({ url, init });
@@ -50,15 +55,18 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
     class FakeResponse { constructor(body, init) { this.body = body; this.status = init.status; } }
     class Blob { constructor(parts) { this.text = parts.join(''); } }
     const document = { querySelector: selector => elements[selector] ?? null };
-    vm.runInNewContext(source, { window, document, AbortController, Response: FakeResponse, Blob, JSON, Date, Error, Promise, TypeError, Object, Math, String, Set });
+    vm.runInNewContext(source, { window, document, AbortController, Response: FakeResponse, Blob, JSON, Date, Error, Promise, TypeError, Object, Math, String, Set, parseInt });
     // Pauses between attempts resolve straight away; the status timers are kept for the tests.
     const statusTimers = timers.splice(0);
     window.setTimeout = (callback, delay) => { if (delay < 30000) queueMicrotask(callback); return 0; };
     const load = (type, name, url) => options.webAssembly.loadBootResource(type, name, url, 'sha256-test');
     // The app takes over: its first render removes the loading screen.
-    const finish = () => { for (const key of Object.keys(elements)) delete elements[key]; observer(); };
+    const finish = () => { for (const key of Object.keys(elements)) if (key !== '[data-startup-awaits-content]') delete elements[key]; observer(); };
     const sent = () => reports.map(r => ({ url: r.url, ...JSON.parse(r.blob.text) }));
-    return { elements, statusTimers, fetches, load, storage, finish, sent, get reloads() { return reloads; } };
+    const content = () => window.veganAddaStartup.content();
+    const mark = name => window.veganAddaStartup.mark(name);
+    const leave = () => listeners.pagehide?.();
+    return { elements, statusTimers, fetches, load, storage, finish, sent, content, mark, leave, clock, get reloads() { return reloads; } };
 }
 
 test('a file that fails to download is tried again, skipping the HTTP cache', async () => {
@@ -138,14 +146,14 @@ test('a start-up that needed retries reports that it recovered, with counts only
     page.finish();
     const [report] = page.sent();
     assert.equal(report.url, '/api/startup-reports');
-    assert.deepEqual({ ...report, url: undefined }, { url: undefined, outcome: 'recovered', seconds: 12, retries: 1, reloads: 0, connection: '3g' });
+    assert.deepEqual({ ...report, url: undefined, phases: undefined }, { url: undefined, phases: undefined, outcome: 'recovered', seconds: 12, retries: 1, reloads: 0, connection: '3g' });
 });
 
-test('a quick start-up sends nothing, and a slow one says how slow', async () => {
+test('a quick start-up reports ok, and a slow one says how slow', async () => {
     const quick = startup({ responses: [200], now: 1500 });
     await quick.load('assembly', 'App.wasm', '_framework/App.abc.wasm');
     quick.finish();
-    assert.equal(quick.sent().length, 0);
+    assert.deepEqual(quick.sent().map(r => [r.outcome, r.seconds]), [['ok', 2]]);
     const slow = startup({ responses: [200], now: 12345 });
     await slow.load('assembly', 'App.wasm', '_framework/App.abc.wasm');
     slow.finish();
@@ -195,4 +203,69 @@ test('a page whose Blazor script never loaded reloads itself', () => {
     const page = startup({ blazor: false });
     assert.equal(page.reloads, 1);
     assert.deepEqual(page.sent().map(r => [r.outcome, r.reason]), [['reloading', 'start']]);
+});
+
+test('the report says how long each step took, from the browser\'s own measurements', async () => {
+    const page = startup({
+        now: 4200, standalone: true, responses: [200],
+        entries: {
+            navigation: [{
+                type: 'navigate', workerStart: 0, domainLookupStart: 10, domainLookupEnd: 30.4, connectStart: 30, connectEnd: 130,
+                responseStart: 2400.6, responseEnd: 2500, domContentLoadedEventEnd: 2700,
+                serverTiming: [{ name: 'render', duration: 812.3, description: '' }, { name: 'reads', duration: 640, description: '3' }]
+            }],
+            paint: [{ name: 'first-contentful-paint', startTime: 2600 }],
+            resource: [
+                { name: 'https://x/_framework/dotnet.native.abc.wasm', transferSize: 0, duration: 40 },
+                { name: 'https://x/_framework/App.abc.wasm', transferSize: 3072, duration: 300 },
+                { name: 'https://x/_framework/App.abc.wasm', transferSize: 0, duration: 5 },
+                { name: 'https://x/_content/VeganAdda.UI/app.css', transferSize: 100000, duration: 900 }
+            ]
+        }
+    });
+    await page.load('assembly', 'App.wasm', '_framework/App.abc.wasm');
+    page.mark('runtime');
+    page.mark('anything');
+    page.finish();
+    const [{ phases }] = page.sent();
+    assert.deepEqual(phases, {
+        blazorStart: 4200, downloads: 4200, runtime: 4200, interactive: 4200,
+        navigation: 'navigate', worker: 0, dns: 20, connect: 100, firstByte: 2401, html: 2500, domReady: 2700,
+        serverRender: 812, serverReadsMs: 640, serverReads: 3, firstPaint: 2600,
+        files: 2, duplicateFiles: 1, networkFiles: 1, networkKb: 3, slowestFile: 300,
+        standalone: true, deviceMemory: 4, cores: 8
+    });
+});
+
+test('a page with main content reports once it shows, with the API time before it', async () => {
+    const entries = { resource: [] };
+    const page = startup({ awaitsContent: true, now: 3000, entries });
+    page.finish();
+    assert.equal(page.sent().length, 0);
+    entries.resource.push({ name: 'https://x/api/people?page=1', startTime: 3100, responseEnd: 3500, duration: 400 });
+    page.clock.now = 3600;
+    page.content();
+    page.content();
+    const reports = page.sent();
+    assert.deepEqual(reports.map(r => r.outcome), ['ok']);
+    assert.equal(reports[0].phases.contentApi, 400);
+    assert.equal(reports[0].phases.content, 3600);
+    assert.equal(reports[0].phases.interactive, 3000);
+});
+
+test('a page whose content never shows still reports, after a wait or when it is left', async () => {
+    const page = startup({ awaitsContent: true });
+    page.finish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(page.sent().map(r => [r.outcome, r.phases.content]), [['slow', undefined]]);
+
+    const left = startup({ awaitsContent: true });
+    left.leave();
+    assert.equal(left.sent().length, 0, 'nothing is reported before start-up finishes');
+});
+
+test('content shown before start-up finished is ignored', () => {
+    const page = startup();
+    page.content();
+    assert.equal(page.sent().length, 0);
 });

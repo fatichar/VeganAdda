@@ -7,8 +7,8 @@
 // asks for files that no longer exist, and only a fresh page knows the new names,
 // so it reloads itself. The loading screen stays up throughout, so nobody sees a
 // page that looks ready but doesn't respond.
-// Start-ups that were slow, needed retries, reloaded or failed are reported to the
-// server logs with counts and the file involved, never the page or the member.
+// Every start-up is reported to the server logs with its outcome, counts, the file
+// involved and how long each step took, never the page or the member.
 (() => {
     const retryDelays = [1000, 3000, 6000];
     // Long enough for the largest file on a slow 3G connection.
@@ -18,13 +18,19 @@
     const reloadsKey = 'veganadda-startup-reloads';
     const maxAutomaticReloads = 2;
     const reloadWindowMs = 2 * 60 * 1000;
+    // A page waiting for its main content reports when it shows, or after this long.
+    const contentWaitMs = 10000;
     let failed = false;
     let retries = 0;
     const startedAt = Date.now();
     const reported = new Set();
+    // Milliseconds since the page started loading, when each step of start-up finished.
+    const marks = {};
 
-    // Seconds since the page itself started loading, not just this script.
-    const seconds = () => Math.round((window.performance?.now?.() ?? (Date.now() - startedAt)) / 1000);
+    // Time since the page itself started loading, not just this script.
+    const now = () => window.performance?.now?.() ?? (Date.now() - startedAt);
+    const seconds = () => Math.round(now() / 1000);
+    const mark = name => { if (marks[name] === undefined) marks[name] = Math.round(now()); };
 
     function previousReloads() {
         try {
@@ -34,13 +40,58 @@
     }
     const reloadsBefore = previousReloads();
 
+    const round = value => typeof value === 'number' && value > 0 ? Math.round(value) : 0;
+
+    // What the browser measured about this page load, as whole milliseconds and counts only.
+    function phases() {
+        const result = { ...marks };
+        try {
+            const performance = window.performance;
+            const entries = type => performance?.getEntriesByType?.(type) ?? [];
+            const page = entries('navigation')[0];
+            if (page) {
+                Object.assign(result, {
+                    navigation: page.type, worker: round(page.workerStart),
+                    dns: round(page.domainLookupEnd - page.domainLookupStart), connect: round(page.connectEnd - page.connectStart),
+                    firstByte: round(page.responseStart), html: round(page.responseEnd), domReady: round(page.domContentLoadedEventEnd)
+                });
+                for (const timing of page.serverTiming ?? []) {
+                    if (timing.name === 'render') result.serverRender = round(timing.duration);
+                    if (timing.name === 'reads') { result.serverReadsMs = round(timing.duration); result.serverReads = parseInt(timing.description, 10) || 0; }
+                }
+            }
+            const paint = entries('paint').find(entry => entry.name === 'first-contentful-paint');
+            if (paint) result.firstPaint = round(paint.startTime);
+            const resources = entries('resource');
+            const files = resources.filter(entry => String(entry.name).includes('/_framework/'));
+            if (files.length) {
+                const names = new Set(files.map(entry => fileName(entry.name)));
+                const network = files.filter(entry => entry.transferSize > 0);
+                Object.assign(result, {
+                    files: names.size, duplicateFiles: files.length - names.size, networkFiles: network.length,
+                    networkKb: Math.round(network.reduce((sum, entry) => sum + entry.transferSize, 0) / 1024),
+                    slowestFile: Math.max(...files.map(entry => round(entry.duration)))
+                });
+            }
+            if (marks.interactive !== undefined && marks.content !== undefined) {
+                const api = resources.filter(entry => String(entry.name).includes('/api/')
+                    && entry.startTime >= marks.interactive && entry.responseEnd <= marks.content);
+                if (api.length) result.contentApi = Math.max(...api.map(entry => round(entry.duration)));
+            }
+            result.standalone = !!window.matchMedia?.('(display-mode: standalone)')?.matches;
+            if (typeof window.navigator?.deviceMemory === 'number') result.deviceMemory = window.navigator.deviceMemory;
+            if (typeof window.navigator?.hardwareConcurrency === 'number') result.cores = window.navigator.hardwareConcurrency;
+        } catch { }
+        return result;
+    }
+
     // A beacon still goes out when the page reloads straight afterwards.
     function report(outcome, reason, file) {
         if (reported.has(outcome)) return;
         reported.add(outcome);
         const body = JSON.stringify({
             outcome, seconds: seconds(), retries, reloads: reloadsBefore, reason, file,
-            connection: window.navigator?.connection?.effectiveType
+            connection: window.navigator?.connection?.effectiveType, phases: phases()
         });
         try {
             const sent = window.navigator?.sendBeacon?.('/api/startup-reports', new Blob([body], { type: 'application/json' }));
@@ -105,6 +156,7 @@
                 if (response.ok) {
                     // Read the whole file while the stall timer runs, then hand the runtime a complete copy.
                     const body = await response.arrayBuffer();
+                    if (required) marks.downloads = Math.round(now());
                     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
                 }
             } catch {
@@ -129,11 +181,29 @@
         report('stuck');
     }, stuckMs);
 
+    // A page with a main content area (data-startup-awaits-content) calls
+    // veganAddaStartup.content() once that content shows, so the report covers it too.
+    let pendingOutcome = null;
+    function sendPending() {
+        if (pendingOutcome === null) return;
+        const outcome = pendingOutcome;
+        pendingOutcome = null;
+        report(outcome);
+    }
+    window.veganAddaStartup = {
+        // Called by the app's Main once the runtime has loaded.
+        mark(name) { if (name === 'runtime') mark(name); },
+        content() { if (marks.interactive === undefined) return; mark('content'); sendPending(); }
+    };
+    window.addEventListener?.('pagehide', sendPending);
+
     // The loading screen leaves when the app first responds, which is when start-up has finished.
     function started() {
         if (screen()) return false;
-        if (retries > 0 || reloadsBefore > 0) report('recovered');
-        else if (seconds() * 1000 >= slowMs) report('slow');
+        mark('interactive');
+        pendingOutcome = retries > 0 || reloadsBefore > 0 ? 'recovered' : marks.interactive >= slowMs ? 'slow' : 'ok';
+        if (document.querySelector('[data-startup-awaits-content]')) window.setTimeout(sendPending, contentWaitMs);
+        else sendPending();
         try { window.sessionStorage.removeItem(reloadsKey); } catch { }
         return true;
     }
@@ -147,6 +217,7 @@
         fail('start');
         return;
     }
+    mark('blazorStart');
     window.Blazor.start({
         webAssembly: {
             // The runtime loads its own script as a module. Debugging symbols exist only in development

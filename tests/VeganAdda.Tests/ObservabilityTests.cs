@@ -130,6 +130,38 @@ public class ObservabilityTests
         Assert.False(safe.Properties.ContainsKey("RequestPath"));
     }
 
+    [Theory]
+    [InlineData("people?page=1", "people")]
+    [InlineData("people/3f2c9a8e-0000-0000-0000-000000000000/events?page=1", "people")]
+    [InlineData("admin/stats?days=7", "admin")]
+    [InlineData("profile", "profile")]
+    [InlineData("someone@example.com", "other")]
+    [InlineData(null, "unnamed")]
+    public void Page_reads_are_named_by_their_first_path_segment_only(string? path, string name)
+        => Assert.Equal(name, PageTimings.ReadName(path));
+
+    [Theory]
+    [InlineData("page", 5.0, true)]
+    [InlineData("api", 100.0, false)]
+    [InlineData("api", 400.0, true)]
+    [InlineData("static", 400.0, false)]
+    [InlineData("static", 1500.0, true)]
+    public void Successful_requests_reach_the_external_log_when_they_are_pages_or_slow(string kind, double elapsed, bool kept)
+    {
+        var source = new LogEvent(DateTimeOffset.UtcNow, LogEventLevel.Information, null,
+            new MessageTemplateParser().Parse("HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms"),
+            [new("SourceContext", new ScalarValue("Serilog.AspNetCore.RequestLoggingMiddleware")),
+             new("RequestPath", new ScalarValue("/")), new("RequestKind", new ScalarValue(kind)), new("Elapsed", new ScalarValue(elapsed)),
+             new("PageReads", new ScalarValue(2)), new("AccountId", new ScalarValue(Guid.NewGuid()))]);
+        var safe = SafeOperationalLogSink.Sanitize(source);
+        Assert.Equal(kept, safe != null);
+        if (safe != null)
+        {
+            Assert.True(safe.Properties.ContainsKey("PageReads"));
+            Assert.False(safe.Properties.ContainsKey("AccountId"));
+        }
+    }
+
     [Fact]
     public void External_logs_drop_framework_events_exception_messages_and_unknown_properties()
     {

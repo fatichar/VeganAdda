@@ -38,10 +38,11 @@ public sealed class SafeOperationalLogSink(Logger destination) : ILogEventSink, 
         var request = category == "Serilog.AspNetCore.RequestLoggingMiddleware";
         var lifecycle = category == LifecycleEvents.Category;
         var startup = category == StartupReports.Category;
-        if (source.Level < LogEventLevel.Information || (source.Level < LogEventLevel.Warning && !lifecycle && !startup) ||
+        var timedRequest = request && source.Level == LogEventLevel.Information && Profiled(source);
+        if (source.Level < LogEventLevel.Information || (source.Level < LogEventLevel.Warning && !lifecycle && !startup && !timedRequest) ||
             !(category.StartsWith("VeganAdda.", StringComparison.Ordinal) || request || source.Level == LogEventLevel.Fatal)) return null;
         var properties = source.Properties
-            .Where(p => Allowed.Contains(p.Key) || (request && p.Key == "RequestPath")
+            .Where(p => Allowed.Contains(p.Key) || (request && (p.Key is "RequestPath" or "RequestKind" || p.Key.StartsWith("Page", StringComparison.Ordinal)))
                 || (lifecycle && p.Key is "EventName" or "AccountId" or "ActorId" or "Sent" or "Skipped" or "Failed" or "Unconfirmed" or "SubjectKind" or "SubjectId")
                 || (startup && p.Key.StartsWith("Startup", StringComparison.Ordinal)))
             .Select(p => new LogEventProperty(p.Key, p.Value)).ToList();
@@ -49,6 +50,15 @@ public sealed class SafeOperationalLogSink(Logger destination) : ILogEventSink, 
             properties.Add(new("ExceptionType", new ScalarValue(source.Exception.GetType().Name)));
         return new LogEvent(source.Timestamp, source.Level, null, source.MessageTemplate, properties,
             source.TraceId ?? default, source.SpanId ?? default);
+    }
+
+    // Successful requests worth profiling: every page, and API calls or anything else when slow.
+    public const double SlowApiMs = 250, SlowOtherMs = 1000;
+    private static bool Profiled(LogEvent source)
+    {
+        var kind = source.Properties.GetValueOrDefault("RequestKind") is ScalarValue { Value: string k } ? k : "";
+        var elapsed = source.Properties.GetValueOrDefault("Elapsed") is ScalarValue { Value: double e } ? e : 0;
+        return kind == "page" || (kind == "api" && elapsed >= SlowApiMs) || elapsed >= SlowOtherMs;
     }
 
     public void Emit(LogEvent logEvent)
