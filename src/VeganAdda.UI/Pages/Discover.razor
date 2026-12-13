@@ -200,7 +200,7 @@
             // Server render: search with the member's saved view so people are in the page itself.
             if (RestoreFromCookies()) { await StartWith(null); Prerendered = CurrentView(); }
         }
-        else if (Prerendered is { } view && City == null && Event == null)
+        else if (Prerendered is { } view && City == null && Event == null && await SameTab(view))
         {
             // The browser takes over the same search; its results are replayed from the page, not refetched.
             await StartWith(view);
@@ -223,9 +223,22 @@
         var filters = saved != null && saved.Account == Session.Id.ToString() ? saved.View : null;
         if (filters != null) ApplyFilters(filters);
         var place = filters ?? Cookie<DiscoveryInput>(PlaceCookie);
-        if (place?.RadiusKm != null) return false;
-        if (place != null) { country = place.Country; state = place.State; city = place.City; }
+        // No cookie yet (first visit after upgrading) or a nearby search: the browser restores it.
+        if (place == null || place.RadiusKm != null) return false;
+        country = place.Country; state = place.State; city = place.City;
         return true;
+    }
+    // The view cookie is shared by every tab; a tab with its own saved view (its own shuffle) keeps it.
+    async Task<bool> SameTab(DiscoveryInput view)
+    {
+        try
+        {
+            var own = await JS.InvokeAsync<string?>("sessionStorage.getItem", $"veganadda-view:discover:{Session?.Id?.ToString() ?? "visitor"}");
+            if (string.IsNullOrEmpty(own)) return true;
+            using var saved = JsonDocument.Parse(own);
+            return saved.RootElement.TryGetProperty("seed", out var seed) && seed.TryGetInt32(out var value) && value == view.Seed;
+        }
+        catch (Exception ex) when (ex is JSException or JsonException) { return false; }
     }
     T? Cookie<T>(string name) where T : class
     {
