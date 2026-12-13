@@ -25,6 +25,8 @@ public interface IPlatform
     Task<string> Upload(Stream stream, string filename, string contentType, bool reportScreenshot = false);
     ChangeArea LastChange => ChangeArea.All;
     Task<bool> IsVisible() => Task.FromResult(true);
+    // A cookie of the page request, while the server renders the page; null in the browser.
+    string? RequestCookie(string name) => null;
     event Action? Changed;
 }
 public class ApiException(int status, string message) : Exception(message)

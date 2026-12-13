@@ -1,13 +1,34 @@
 export { loadViewState, saveViewState } from './view-state.js';
 let trigger;
 const placeKey = 'veganadda-discovery-place';
+
+// Copies of the saved place and the tab's Discover view, so the server can render the same
+// search into the page and people show before the app starts. The place is kept like the
+// localStorage copy; the view only for the browser session, like its sessionStorage copy.
+const placeCookie = 'veganadda-discover-place';
+const viewCookie = 'veganadda-discover-view';
+function setCookie(name, value, persistent) {
+    try {
+        document.cookie = `${name}=${encodeURIComponent(JSON.stringify(value))}; path=/; SameSite=Lax`
+            + (location.protocol === 'https:' ? '; Secure' : '') + (persistent ? '; Max-Age=31536000' : '');
+    } catch { }
+}
 export function loadPlace() {
-    try { return JSON.parse(localStorage.getItem(placeKey) || 'null'); }
+    try {
+        const place = JSON.parse(localStorage.getItem(placeKey) || 'null');
+        // A place saved before the cookie existed.
+        if (place) setCookie(placeCookie, { country: place.country, state: place.state, city: place.city }, true);
+        return place;
+    }
     catch { return null; }
 }
 export function savePlace(place) {
     try { localStorage.setItem(placeKey, JSON.stringify(place)); }
     catch { }
+    setCookie(placeCookie, { country: place.country, state: place.state, city: place.city }, true);
+}
+export function saveDiscoverViewCookie(account, state) {
+    setCookie(viewCookie, { account: account || 'visitor', view: state }, false);
 }
 export function openPanel(panel) {
     trigger = document.activeElement;

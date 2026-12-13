@@ -1,4 +1,4 @@
-@page "/"
+﻿@page "/"
 @using Microsoft.JSInterop
 @inherits Screen
 @inject IJSRuntime JS
@@ -195,7 +195,75 @@
         {
             profile = await Profiles.GetProfile(); dating = profile.LookingFor.Contains("Dating");
         });
+        if (!RendererInfo.IsInteractive)
+        {
+            // Server render: search with the member's saved view so people are in the page itself.
+            if (RestoreFromCookies()) { await StartWith(null); Prerendered = CurrentView(); }
+        }
+        else if (Prerendered is { } view && City == null && Event == null)
+        {
+            // The browser takes over the same search; its results are replayed from the page, not refetched.
+            await StartWith(view);
+        }
         initialized = true;
+    }
+
+    // The search the server rendered, handed to the browser so both start from the same view and shuffle.
+    [PersistentState] public DiscoveryInput? Prerendered { get; set; }
+    public record SavedView(string Account, DiscoveryInput View);
+    const string PlaceCookie = "veganadda-discover-place", ViewCookie = "veganadda-discover-view";
+
+    // Mirrors the browser's restore below from the cookies discovery.js keeps. Signed-out visitors are
+    // left to the browser, whose people searches are rate limited against scraping; so is "near me",
+    // which needs the phone's position.
+    bool RestoreFromCookies()
+    {
+        if (Session?.Id == null || City != null || Event != null) return false;
+        var saved = Cookie<SavedView>(ViewCookie);
+        var filters = saved != null && saved.Account == Session.Id.ToString() ? saved.View : null;
+        if (filters != null) ApplyFilters(filters);
+        var place = filters ?? Cookie<DiscoveryInput>(PlaceCookie);
+        if (place?.RadiusKm != null) return false;
+        if (place != null) { country = place.Country; state = place.State; city = place.City; }
+        return true;
+    }
+    T? Cookie<T>(string name) where T : class
+    {
+        var value = Platform.RequestCookie(name);
+        if (string.IsNullOrEmpty(value)) return null;
+        try { return JsonSerializer.Deserialize<T>(value.StartsWith('%') ? Uri.UnescapeDataString(value) : value, Wire.Json); }
+        catch (Exception ex) when (ex is JsonException or UriFormatException) { return null; }
+    }
+    async Task StartWith(DiscoveryInput? view)
+    {
+        if (view != null) { ApplyFilters(view); country = view.Country; state = view.State; city = view.City; }
+        locationReady = true;
+        await Run(Refresh);
+        searched = true;
+    }
+    void ApplyFilters(DiscoveryInput filters)
+    {
+        connectionsOnly = Session?.Id != null && filters.ConnectionsOnly;
+        interest = filters.Interest ?? ""; intent = filters.Intent ?? "";
+        sort = DiscoverySort.IsValid(filters.Sort) && !DiscoverySort.IsDistance(filters.Sort) ? filters.Sort : DiscoverySort.Random;
+        if (filters.Seed != 0) seed = filters.Seed;
+        genders = filters.Genders ?? []; verifiedVegansOnly = filters.VerifiedVegansOnly;
+        includeNonVegan = filters.IncludeNonVegan; minAge = filters.MinAge; maxAge = filters.MaxAge;
+    }
+    DiscoveryInput CurrentView() => new()
+    {
+        Country = country, State = state, City = city, Interest = interest, Intent = intent,
+        ConnectionsOnly = connectionsOnly, Sort = sort, Seed = seed,
+        Genders = genders, VerifiedVegansOnly = verifiedVegansOnly, IncludeNonVegan = includeNonVegan,
+        MinAge = minAge, MaxAge = maxAge
+    };
+    async Task SaveView()
+    {
+        if (discoveryModule == null || disposed) return;
+        var view = CurrentView();
+        view.Event = eventId; view.RadiusKm = nearby ? radius : null;
+        await discoveryModule.InvokeVoidAsync("saveViewState", "discover", Session?.Id, view);
+        await discoveryModule.InvokeVoidAsync("saveDiscoverViewCookie", Session?.Id, view);
     }
     protected override async Task OnParametersSetAsync()
     {
@@ -228,6 +296,17 @@
         if (restoring) return;
         if (locationReady)
         {
+            if (discoveryModule == null && !disposed)
+            {
+                // Started from the server's search: load the page's script now, and save the view as usual.
+                try
+                {
+                    discoveryModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/VeganAdda.UI/discovery.js");
+                    scrollReference ??= DotNetObjectReference.Create(this);
+                    await SaveView();
+                }
+                catch (JSException) { }
+            }
             if (discoveryModule != null && !disposed)
                 await discoveryModule.InvokeVoidAsync("observeScroll", loadMoreTrigger, scrollReference, searchSucceeded && hasMore && !Busy && pendingSearch == null && !loadMoreFailed);
             await base.OnAfterRenderAsync(firstRender);
@@ -239,15 +318,7 @@
             discoveryModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/VeganAdda.UI/discovery.js");
             scrollReference = DotNetObjectReference.Create(this);
             var filters = await discoveryModule.InvokeAsync<DiscoveryInput?>("loadViewState", "discover", Session?.Id);
-            if (filters != null)
-            {
-                connectionsOnly = Session?.Id != null && filters.ConnectionsOnly;
-                interest = filters.Interest; intent = filters.Intent;
-                sort = DiscoverySort.IsValid(filters.Sort) && !DiscoverySort.IsDistance(filters.Sort) ? filters.Sort : DiscoverySort.Random;
-                if (filters.Seed != 0) seed = filters.Seed;
-                genders = filters.Genders; verifiedVegansOnly = filters.VerifiedVegansOnly;
-                includeNonVegan = filters.IncludeNonVegan; minAge = filters.MinAge; maxAge = filters.MaxAge;
-            }
+            if (filters != null) ApplyFilters(filters);
             var saved = filters ?? await discoveryModule.InvokeAsync<DiscoveryInput?>("loadPlace");
             if (City == null && saved != null && (Event == null || filters?.Event == Event))
             {
@@ -277,14 +348,7 @@
         CancelPendingSearch();
         if (!locationReady || disposed) return;
         var version = ++searchVersion;
-        if (locationReady && discoveryModule != null)
-            await discoveryModule.InvokeVoidAsync("saveViewState", "discover", Session?.Id, new DiscoveryInput
-            {
-                Event = eventId, Country = country, State = state, City = city, Interest = interest, Intent = intent,
-                ConnectionsOnly = connectionsOnly, Sort = sort, Seed = seed,
-                Genders = genders, VerifiedVegansOnly = verifiedVegansOnly, IncludeNonVegan = includeNonVegan,
-                MinAge = minAge, MaxAge = maxAge, RadiusKm = nearby ? radius : null
-            });
+        if (locationReady) await SaveView();
         if (disposed || version != searchVersion) return;
         page = 1;
         loadMoreFailed = false;
