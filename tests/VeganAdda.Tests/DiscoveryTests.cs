@@ -43,6 +43,26 @@ public class DiscoveryTests(DatabaseFixture f)
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => Search(viewer, new() { Sort = DiscoverySort.Distance }))).Status);
     }
     [Fact]
+    public async Task Random_sort_is_stable_per_seed_across_pages_and_varies_by_seed()
+    {
+        var viewer = await f.Member();
+        var ids = new HashSet<Guid>();
+        for (var i = 0; i < 15; i++) ids.Add(await Located("Test", "Test", "Test"));
+        async Task<List<Guid>> All(int seed)
+        {
+            var first = Assert.IsType<Page<Person>>(await Search(viewer, new() { Sort = DiscoverySort.Random, Seed = seed }));
+            var second = Assert.IsType<Page<Person>>(await Search(viewer, new() { Sort = DiscoverySort.Random, Seed = seed, Page = 2 }));
+            Assert.Equal(15, first.Total);
+            return first.Items.Concat(second.Items).Select(p => p.Id).ToList();
+        }
+        var a = await All(17);
+        Assert.Equal(15, a.Count); Assert.True(ids.SetEquals(a));
+        Assert.Equal(a, await All(17));
+        var orders = new List<List<Guid>>();
+        for (var seed = 1; seed <= 5; seed++) orders.Add(await All(seed));
+        Assert.Contains(orders, order => !order.SequenceEqual(a));
+    }
+    [Fact]
     public async Task Connection_views_filter_before_paging_and_preserve_pending_requests_and_blocks()
     {
         var viewer = await f.Member();

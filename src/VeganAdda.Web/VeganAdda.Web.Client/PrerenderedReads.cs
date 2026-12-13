@@ -125,6 +125,7 @@ public static class ReadRoutes
             ["includeNonVegan"] = input.IncludeNonVegan.ToString().ToLowerInvariant(),
             ["minAge"] = input.MinAge?.ToString(),
             ["maxAge"] = input.MaxAge?.ToString(),
+            ["seed"] = input.Seed.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["page"] = input.Page.ToString()
         };
         return "people?" + string.Join("&", query.Select(p => Uri.EscapeDataString(p.Key) + "=" + Uri.EscapeDataString(p.Value ?? "")));

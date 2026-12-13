@@ -107,6 +107,12 @@ public sealed class DiscoveryService(FeatureContext context, ProfileVisibility v
                 ? distances.OrderBy(p => p.Distance == null).ThenBy(p => p.Distance).ThenBy(p => p.Profile.Id)
                 : distances.OrderBy(p => p.Distance == null).ThenByDescending(p => p.Distance).ThenBy(p => p.Profile.Id)).Select(p => p.Profile);
         }
+        else if (input.Sort == DiscoverySort.Random)
+        {
+            // Seeded hash shuffle: stable across pages for one seed, different per seed.
+            var salt = ":" + input.Seed.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ordered = people.OrderBy(p => CommunityDb.Md5(p.Id.ToString() + salt)).ThenBy(p => p.Id);
+        }
         else if (input.Sort is DiscoverySort.Name or DiscoverySort.NameDescending)
             ordered = input.Sort == DiscoverySort.Name
                 ? people.OrderBy(p => p.Name).ThenBy(p => p.Id)

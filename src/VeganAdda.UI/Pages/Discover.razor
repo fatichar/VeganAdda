@@ -41,7 +41,7 @@
             {
                 <button @ref="searchToggle" type="button" class="icon-button secondary search-toggle" aria-label='@(search == "" ? "Search people" : "Search people (search active)")' aria-expanded="false" @onclick="OpenSearch"><Icon Name="search" />@if (search != "") { <span class="filter-dot"></span> }</button>
             }
-            <button type="button" class="icon-button secondary sort-toggle" aria-label="Sort: @SortLabel(sort)" title="Sort: @SortLabel(sort)" aria-haspopup="dialog" @onclick='() => OpenPanel("sort")'><Icon Name="sort" />@if (sort != DiscoverySort.Age) { <span class="filter-dot"></span> }</button>
+            <button type="button" class="icon-button secondary sort-toggle" aria-label="Sort: @SortLabel(sort)" title="Sort: @SortLabel(sort)" aria-haspopup="dialog" @onclick='() => OpenPanel("sort")'><Icon Name="sort" />@if (sort != DiscoverySort.Random) { <span class="filter-dot"></span> }</button>
             <button type="button" class="icon-button secondary filter-toggle" aria-label="Filters" aria-haspopup="dialog" @onclick="OpenFilters"><Icon Name="tune" />@if (HasFilters) { <span class="filter-dot"></span> }</button>
         </div>
     }
@@ -95,20 +95,23 @@
     @if (panel == "sort")
     {
         <div class="discovery-sort-options" role="group" aria-label="Sort people">
-            @foreach (var field in new[] { "name", "age", "distance" })
+            @foreach (var field in new[] { "random", "name", "age", "distance" })
             {
                 var selected = SortField == field;
-                var label = field == "name" ? "Name" : field == "age" ? "Age" : "Distance";
+                var label = field == "random" ? "Shuffle" : field == "name" ? "Name" : field == "age" ? "Age" : "Distance";
                 <button type="button" class="discovery-sort-option" aria-pressed="@(selected.ToString().ToLowerInvariant())" disabled="@(Busy || locating)" @onclick="() => ChangeSortField(field)"><span>@label</span>@if (selected) { <Icon Name="check" /> }</button>
             }
         </div>
-        <div class="discovery-sort-order">
-            <span id="discovery-sort-order-label">Order</span>
-            <div class="discovery-sort-directions" role="group" aria-labelledby="discovery-sort-order-label">
-                <button type="button" aria-pressed="@((!SortDescending).ToString().ToLowerInvariant())" disabled="@(Busy || locating)" @onclick="() => ChangeSortOrder(false)">@SortOrderLabel(false)</button>
-                <button type="button" aria-pressed="@(SortDescending.ToString().ToLowerInvariant())" disabled="@(Busy || locating)" @onclick="() => ChangeSortOrder(true)">@SortOrderLabel(true)</button>
+        @if (SortField != "random")
+        {
+            <div class="discovery-sort-order">
+                <span id="discovery-sort-order-label">Order</span>
+                <div class="discovery-sort-directions" role="group" aria-labelledby="discovery-sort-order-label">
+                    <button type="button" aria-pressed="@((!SortDescending).ToString().ToLowerInvariant())" disabled="@(Busy || locating)" @onclick="() => ChangeSortOrder(false)">@SortOrderLabel(false)</button>
+                    <button type="button" aria-pressed="@(SortDescending.ToString().ToLowerInvariant())" disabled="@(Busy || locating)" @onclick="() => ChangeSortOrder(true)">@SortOrderLabel(true)</button>
+                </div>
             </div>
-        </div>
+        }
         <p class="small discovery-sort-hint">Results update immediately.</p>
         <p class="small discovery-sort-location">Distance uses your current location.</p>
         @if (locating) { <p role="status" class="small">Finding your location…</p> }
@@ -160,7 +163,9 @@
     string[] genders = [], draftGenders = [];
     bool verifiedVegansOnly, draftVerifiedVegansOnly;
     bool connectionsOnly;
-    string sort = DiscoverySort.Age;
+    string sort = DiscoverySort.Random;
+    // One shuffle per tab session: stable across pages and reloads, new on the next visit.
+    int seed = Random.Shared.Next(1, int.MaxValue);
     bool searchOpen, focusSearch, focusSearchToggle;
     ElementReference searchForm, searchInput, searchToggle;
     bool dating, includeNonVegan, draftNonVegan, nearby, locating; int page = 1, total, radius = 25, draftRadius = 25;
@@ -177,10 +182,10 @@
     List<Person> people = []; Person? connecting;
     bool HasFilters => genders.Length > 0 || eventId != "" || interest != "" || intent != "" || includeNonVegan || verifiedVegansOnly || minAge.HasValue || maxAge.HasValue;
     string PanelTitle => panel == "sort" ? "Sort people" : panel == "filters" ? "Filters" : panel == "nearby" ? "Near me" : panel == "place" ? "Choose location" : "Discover where?";
-    string SortField => sort is DiscoverySort.Name or DiscoverySort.NameDescending ? "name" : DiscoverySort.IsDistance(sort) ? "distance" : "age";
+    string SortField => sort == DiscoverySort.Random ? "random" : sort is DiscoverySort.Name or DiscoverySort.NameDescending ? "name" : DiscoverySort.IsDistance(sort) ? "distance" : "age";
     bool SortDescending => sort is DiscoverySort.NameDescending or DiscoverySort.AgeDescending or DiscoverySort.DistanceDescending;
     string SortOrderLabel(bool descending) => SortField switch { "name" => descending ? "Z–A" : "A–Z", "distance" => descending ? "Farthest first" : "Nearest first", _ => descending ? "Oldest first" : "Youngest first" };
-    static string SortLabel(string value) => value switch { DiscoverySort.Name => "Name: A–Z", DiscoverySort.NameDescending => "Name: Z–A", DiscoverySort.AgeDescending => "Age: oldest first", DiscoverySort.Distance => "Distance: nearest first", DiscoverySort.DistanceDescending => "Distance: farthest first", _ => "Age: youngest first" };
+    static string SortLabel(string value) => value switch { DiscoverySort.Random => "Shuffled", DiscoverySort.Age => "Age: youngest first", DiscoverySort.Name => "Name: A–Z", DiscoverySort.NameDescending => "Name: Z–A", DiscoverySort.AgeDescending => "Age: oldest first", DiscoverySort.Distance => "Distance: nearest first", DiscoverySort.DistanceDescending => "Distance: farthest first", _ => "Shuffled" };
     protected override async Task OnInitializedAsync()
     {
         await base.OnInitializedAsync();
@@ -230,7 +235,8 @@
             {
                 connectionsOnly = Session?.Id != null && filters.ConnectionsOnly;
                 interest = filters.Interest; intent = filters.Intent;
-                sort = DiscoverySort.IsValid(filters.Sort) && !DiscoverySort.IsDistance(filters.Sort) ? filters.Sort : DiscoverySort.Age;
+                sort = DiscoverySort.IsValid(filters.Sort) && !DiscoverySort.IsDistance(filters.Sort) ? filters.Sort : DiscoverySort.Random;
+                if (filters.Seed != 0) seed = filters.Seed;
                 genders = filters.Genders; verifiedVegansOnly = filters.VerifiedVegansOnly;
                 includeNonVegan = filters.IncludeNonVegan; minAge = filters.MinAge; maxAge = filters.MaxAge;
             }
@@ -267,7 +273,7 @@
             await discoveryModule.InvokeVoidAsync("saveViewState", "discover", Session?.Id, new DiscoveryInput
             {
                 Event = eventId, Country = country, State = state, City = city, Interest = interest, Intent = intent,
-                ConnectionsOnly = connectionsOnly, Sort = sort,
+                ConnectionsOnly = connectionsOnly, Sort = sort, Seed = seed,
                 Genders = genders, VerifiedVegansOnly = verifiedVegansOnly, IncludeNonVegan = includeNonVegan,
                 MinAge = minAge, MaxAge = maxAge, RadiusKm = nearby ? radius : null
             });
@@ -287,9 +293,9 @@
     {
         Page<Person> result;
         if (nearby)
-            result = await Profiles.SearchPeople( new DiscoveryInput { Sort = sort, ConnectionsOnly = connectionsOnly, Event = eventId, CheckedIn = checkedIn, Latitude = latitude, Longitude = longitude, RadiusKm = radius, Search = search, Interest = interest, Intent = intent, Genders = genders, IncludeNonVegan = includeNonVegan, VerifiedVegansOnly = verifiedVegansOnly, MinAge = minAge, MaxAge = maxAge, Page = requestedPage });
+            result = await Profiles.SearchPeople( new DiscoveryInput { Sort = sort, Seed = seed, ConnectionsOnly = connectionsOnly, Event = eventId, CheckedIn = checkedIn, Latitude = latitude, Longitude = longitude, RadiusKm = radius, Search = search, Interest = interest, Intent = intent, Genders = genders, IncludeNonVegan = includeNonVegan, VerifiedVegansOnly = verifiedVegansOnly, MinAge = minAge, MaxAge = maxAge, Page = requestedPage });
         else
-            result = await Profiles.SearchPeople(new DiscoveryInput { Sort = sort, ConnectionsOnly = connectionsOnly, Event = eventId, CheckedIn = checkedIn, Country = country, State = state, City = city, Latitude = DiscoverySort.IsDistance(sort) ? latitude : null, Longitude = DiscoverySort.IsDistance(sort) ? longitude : null, Search = search, Interest = interest, Intent = intent, Genders = genders, IncludeNonVegan = includeNonVegan, VerifiedVegansOnly = verifiedVegansOnly, MinAge = minAge, MaxAge = maxAge, Page = requestedPage });
+            result = await Profiles.SearchPeople(new DiscoveryInput { Sort = sort, Seed = seed, ConnectionsOnly = connectionsOnly, Event = eventId, CheckedIn = checkedIn, Country = country, State = state, City = city, Latitude = DiscoverySort.IsDistance(sort) ? latitude : null, Longitude = DiscoverySort.IsDistance(sort) ? longitude : null, Search = search, Interest = interest, Intent = intent, Genders = genders, IncludeNonVegan = includeNonVegan, VerifiedVegansOnly = verifiedVegansOnly, MinAge = minAge, MaxAge = maxAge, Page = requestedPage });
         return result;
     }
     [JSInvokable]
@@ -393,12 +399,12 @@
             finally { if (request == locationRequest) locating = false; }
         }
         panelError = "";
-        sort = field == "name" ? DiscoverySort.Name : field == "distance" ? DiscoverySort.Distance : DiscoverySort.Age;
+        sort = field switch { "random" => DiscoverySort.Random, "name" => DiscoverySort.Name, "distance" => DiscoverySort.Distance, _ => DiscoverySort.Age };
         await Search();
     }
     async Task ChangeSortOrder(bool descending)
     {
-        if (Busy || locating || descending == SortDescending) return;
+        if (Busy || locating || SortField == "random" || descending == SortDescending) return;
         panelError = "";
         sort = SortField switch
         {
