@@ -26,8 +26,9 @@ public class ServerApi(IServiceScopeFactory scopes, PrerenderedReads prerendered
     }
     private static T Convert<T>(object data) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(data, Wire.Json), Wire.Json)!;
 }
-public class ServerPlatform : IPlatform
+public class ServerPlatform(IHttpContextAccessor http) : IPlatform
 {
+    public string? RequestCookie(string name) => http.HttpContext?.Request.Cookies[name];
     public event Action? Changed { add { } remove { } }
     public void SignIn(string returnTo) { }
     public Task SignInWithGoogle(string returnTo) => Task.CompletedTask;

@@ -435,7 +435,7 @@ public class HttpTests : IDisposable
                 navigation = "navigate", standalone = true, worker = 0, firstByte = 2400, html = 2500, serverRender = 812,
                 serverReads = 3, serverReadsMs = 640, firstPaint = 2600, blazorStart = 2700, files = 61, networkFiles = 0,
                 networkKb = 0, duplicateFiles = 0, slowestFile = 90, downloads = 4100, runtime = 8800, interactive = marker,
-                content = 9900_000, contentApi = 350, deviceMemory = 4.0, cores = 8, page = "/people/private"
+                content = 9900_000, contentApi = 350, deviceMemory = 4.0, cores = 8, fullScreen = 3000, blockedTaps = 2, page = "/people/private"
             }
         });
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -445,6 +445,8 @@ public class HttpTests : IDisposable
         Assert.Equal(812, ((ScalarValue)entry.Properties["StartupServerRenderMs"]).Value);
         Assert.Equal(true, ((ScalarValue)entry.Properties["StartupStandalone"]).Value);
         Assert.Equal(600_000, ((ScalarValue)entry.Properties["StartupContentMs"]).Value);
+        Assert.Equal(3000, ((ScalarValue)entry.Properties["StartupFullScreenMs"]).Value);
+        Assert.Equal(2, ((ScalarValue)entry.Properties["StartupBlockedTaps"]).Value);
         Assert.DoesNotContain("private", entry.RenderMessage());
         var safe = Assert.IsType<LogEvent>(SafeOperationalLogSink.Sanitize(entry));
         Assert.True(safe.Properties.ContainsKey("StartupDownloadsMs"));
@@ -482,6 +484,48 @@ public class HttpTests : IDisposable
         // Static files and API calls carry no page timing.
         using var api = await client.GetAsync("/api/auth/config");
         Assert.False(api.Headers.Contains("Server-Timing"));
+    }
+
+    [Fact]
+    public async Task Discover_renders_the_members_saved_search_into_the_page_and_ignores_other_accounts_views()
+    {
+        var viewer = await f.Member();
+        var other = await f.Member();
+        var city = "Prerender" + Guid.NewGuid().ToString("N")[..8];
+        var name = "Listed " + Guid.NewGuid().ToString("N")[..8];
+        await using (var db = f.Db())
+        {
+            var profile = await db.Profiles.SingleAsync(p => p.Id == other);
+            profile.City = city; profile.Name = name;
+            await db.SaveChangesAsync();
+        }
+        static string Cookie(object value) => Uri.EscapeDataString(System.Text.Json.JsonSerializer.Serialize(value));
+        var place = Cookie(new { country = "", state = "", city });
+        async Task<string> Home(Guid? member, string cookies)
+        {
+            using var client = Client(member);
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+            request.Headers.Accept.ParseAdd("text/html");
+            request.Headers.Add("Cookie", cookies);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.Content.ReadAsStringAsync();
+        }
+
+        // The saved place alone is enough: the member's people are in the page before the app starts.
+        Assert.Contains(name, await Home(viewer, $"veganadda-discover-place={place}"));
+
+        // The tab's view wins over the place, but only for the account that saved it.
+        var tooOld = new { sort = "random", seed = 7, city, minAge = 60, genders = Array.Empty<string>() };
+        Assert.DoesNotContain(name, await Home(viewer,
+            $"veganadda-discover-place={place}; veganadda-discover-view={Cookie(new { account = viewer.ToString(), view = tooOld })}"));
+        Assert.Contains(name, await Home(viewer,
+            $"veganadda-discover-place={place}; veganadda-discover-view={Cookie(new { account = other.ToString(), view = tooOld })}"));
+
+        // Signed-out visitors are left to the browser, whose people searches are rate limited.
+        Assert.DoesNotContain(name, await Home(null, $"veganadda-discover-place={place}"));
+        // A damaged cookie is ignored rather than failing the page.
+        Assert.Contains("data-startup-awaits-content", await Home(viewer, "veganadda-discover-place=%7Bnot-json"));
     }
 
     [Fact]
