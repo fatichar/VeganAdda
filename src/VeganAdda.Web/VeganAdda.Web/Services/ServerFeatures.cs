@@ -24,6 +24,7 @@ public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads
     public Task<Ok> SaveTopic(Guid id, ForumTopicInput input, bool create)
         => Call<Features.Forum.ForumService, Ok>(s => s.SaveTopic(id, input, create));
     public Task<Ok> AddReply(Guid id, ForumReplyInput input) => Call<Features.Forum.ForumService, Ok>(s => s.AddReply(id, input));
+    public Task<Ok> MoveForumTopic(Guid id, ForumMoveInput input) => Call<Features.Forum.ForumService, Ok>(s => s.MoveTopic(id, input));
     public Task<Ok> RemoveForumPost(Guid id, Guid? replyId) => Call<Features.Forum.ForumService, Ok>(s => s.RemovePost(id, replyId));
     public Task<Ok> ReportForumPost(Guid id, ForumReportInput input) => Call<Features.Forum.ForumService, Ok>(s => s.ReportPost(id, input));
     public Task<ForumScore> VoteOnForumPost(Guid id, ForumVoteInput input) => Call<Features.Forum.ForumService, ForumScore>(s => s.Vote(id, input));

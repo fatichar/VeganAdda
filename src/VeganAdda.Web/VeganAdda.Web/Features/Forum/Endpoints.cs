@@ -15,6 +15,7 @@ public static class ForumEndpoints
         forum.MapPut("/{id:guid}/read", (Guid id, HttpContext c, ForumService s) => Json(s.MarkRead(id, Body<ForumReadInput>(c), c.RequestAborted))).WithName("Forum_Read");
         forum.MapPost("/{id:guid}", (Guid id, HttpContext c, ForumService s) => Json(s.SaveTopic(id, Body<ForumTopicInput>(c), true, c.RequestAborted))).WithName("Forum_Create");
         forum.MapPut("/{id:guid}", (Guid id, HttpContext c, ForumService s) => Json(s.SaveTopic(id, Body<ForumTopicInput>(c), false, c.RequestAborted))).WithName("Forum_Edit");
+        forum.MapPut("/{id:guid}/category", (Guid id, HttpContext c, ForumService s) => Json(s.MoveTopic(id, Body<ForumMoveInput>(c), c.RequestAborted))).WithName("Forum_Move");
         forum.MapPost("/{id:guid}/replies", (Guid id, HttpContext c, ForumService s) => Json(s.AddReply(id, Body<ForumReplyInput>(c), c.RequestAborted))).WithName("Forum_Reply");
         forum.MapPost("/{id:guid}/reports", (Guid id, HttpContext c, ForumService s) => Json(s.ReportPost(id, Body<ForumReportInput>(c), c.RequestAborted))).WithName("Forum_Report");
         forum.MapPut("/{id:guid}/vote", (Guid id, HttpContext c, ForumService s) => Json(s.Vote(id, Body<ForumVoteInput>(c), c.RequestAborted))).WithName("Forum_Vote");

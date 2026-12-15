@@ -11,6 +11,7 @@ public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISave
     public Task<Ok> MarkForumRead(Guid id, ForumReadInput input) => transport.Send<Ok>($"forum/{id}/read", input, "PUT");
     public Task<Ok> SaveTopic(Guid id, ForumTopicInput input, bool create) => transport.Send<Ok>($"forum/{id}", input, create ? "POST" : "PUT");
     public Task<Ok> AddReply(Guid id, ForumReplyInput input) => transport.Send<Ok>($"forum/{id}/replies", input);
+    public Task<Ok> MoveForumTopic(Guid id, ForumMoveInput input) => transport.Send<Ok>($"forum/{id}/category", input, "PUT");
     public Task<Ok> RemoveForumPost(Guid id, Guid? replyId)
         => transport.Send<Ok>(replyId is { } reply ? $"forum/{id}/replies/{reply}" : $"forum/{id}", method: "DELETE");
     public Task<Ok> ReportForumPost(Guid id, ForumReportInput input) => transport.Send<Ok>($"forum/{id}/reports", input);
