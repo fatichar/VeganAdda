@@ -1,5 +1,10 @@
 .notification-feedback {
     margin-top: 1rem;
+    align-items: center;
+}
+
+.notification-feedback > .text-button {
+    padding-block: 0;
 }
 
 .notification-actions > .text-button:last-child {
