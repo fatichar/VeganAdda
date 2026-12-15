@@ -58,7 +58,7 @@ public sealed class CommunityService(FeatureContext context,
                 case "events": return parts.Length > 1 ? await events.GetEvent(Guid.Parse(parts[1])) : await events.ListEvents(Q("city"), page, Q("includePast") == "true", Q("country"), Q("state"));
                 case "saved": return await saved.GetSaved(EndpointSupport.PageFor(Q("peoplePage")), EndpointSupport.PageFor(Q("eventsPage")));
                 case "inbox": return await inbox.GetInbox(EndpointSupport.PageFor(Q("chatPage")), EndpointSupport.PageFor(Q("requestPage")), Q("key") is { Length: > 0 } key ? key : null);
-                case "notifications": return await notifications.GetNotifications(page);
+                case "notifications": return await notifications.GetNotifications(page, Q("filter"));
                 case "unread": return await notifications.Unread();
                 case "blocked": return await connections.GetBlocked();
                 case "admin":
@@ -84,7 +84,15 @@ public sealed class CommunityService(FeatureContext context,
                 case "events": return await events.EventAction(Guid.Parse(parts[1]), parts[2], body);
                 case "event-submissions": return await events.SaveEventSubmission(Read<EventInput>(body));
                 case "notifications":
-                    return await notifications.NotificationAction(method, parts, body);
+                    if (method == "DELETE" && parts.Length == 1)
+                        return await notifications.DeleteRead(Read<NotificationSelection>(body));
+                    if (method == "POST" && parts is ["notifications", "read"])
+                        return await notifications.MarkRead(NotificationsService.ReadSelection(body));
+                    if (method == "POST" && parts is ["notifications", var noticeId, "read"])
+                        return await notifications.MarkOneRead(Guid.Parse(noticeId));
+                    if (method == "POST" && parts is ["notifications", "undo", var undoId])
+                        return await notifications.Restore(Guid.Parse(undoId));
+                    throw Missing();
                 case "admin":
                     if (parts[1] == "events") return await events.SaveEvent(Read<EventInput>(body));
                     if (parts[1] == "profile-review") return await moderation.ReviewProfile(Read<VeganVerificationInput>(body));

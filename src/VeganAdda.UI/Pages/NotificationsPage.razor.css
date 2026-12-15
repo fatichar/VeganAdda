@@ -1,0 +1,7 @@
+.notification-feedback {
+    margin-top: 1rem;
+}
+
+.notification-actions > .text-button:last-child {
+    margin-left: 0;
+}

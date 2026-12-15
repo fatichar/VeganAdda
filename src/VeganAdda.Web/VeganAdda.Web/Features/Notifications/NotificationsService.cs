@@ -15,6 +15,12 @@ public sealed class NotificationsService(FeatureContext context) : FeatureServic
             || !n.Url.StartsWith(ReportNotification.AdminPathPrefix));
     }
 
+    private IQueryable<Notification> ActiveNotices(Account viewer) =>
+        VisibleNotices(viewer).Where(n => n.DeleteUndoId == null);
+
+    private IQueryable<Notification> ListedNotices(Account viewer) =>
+        ActiveNotices(viewer).Where(n => n.Kind != "message");
+
     public async Task<UnreadCounts> Unread()
     {
         var me = await User(allowIncomplete: true);
@@ -32,38 +38,91 @@ public sealed class NotificationsService(FeatureContext context) : FeatureServic
                                   ((relationship.A == me.Id && message.Id > relationship.ReadA) ||
                                    (relationship.B == me.Id && message.Id > relationship.ReadB))
                               select message.Id).CountAsync();
-        return new UnreadCounts(messages, await VisibleNotices(me).CountAsync(n => n.Kind != "message" && !n.Read), pending);
+        return new UnreadCounts(messages, await ListedNotices(me).CountAsync(n => !n.Read), pending);
     }
-    public async Task<Ok> NotificationAction(string method, string[] parts, JsonElement? body)
+
+    public static NotificationSelection? ReadSelection(JsonElement? body) =>
+        body is { ValueKind: not JsonValueKind.Null } ? Read<NotificationSelection>(body) : null;
+
+    public async Task<Ok> MarkRead(NotificationSelection? selection)
     {
         var me = await User();
-        var owned = VisibleNotices(me);
-        if (method == "POST" && parts.Length == 2 && parts[1] == "read")
-            await owned.Where(n => !n.Read).ExecuteUpdateAsync(s => s.SetProperty(n => n.Read, true));
-        else if (method == "POST" && parts.Length == 3 && parts[2] == "read")
+        var unread = ActiveNotices(me).Where(n => !n.Read);
+        if (selection != null)
         {
-            var id = Guid.Parse(parts[1]);
-            if (await owned.Where(n => n.Id == id).ExecuteUpdateAsync(s => s.SetProperty(n => n.Read, true)) == 0) throw Missing();
+            ValidateSelection(selection);
+            if (!selection.All) unread = unread.Where(n => selection.Ids.Contains(n.Id));
         }
-        else if (method == "DELETE" && parts.Length == 1)
-        {
-            var selection = Read<NotificationSelection>(body);
-            if (selection.Ids == null || selection.Ids.Length > 100 || (!selection.All && selection.Ids.Length == 0))
-                throw new ApiException(400, "Select notifications to delete.");
-            await (selection.All ? owned : owned.Where(n => selection.Ids.Contains(n.Id))).ExecuteDeleteAsync();
-        }
-        else throw Missing();
+        if (await unread.ExecuteUpdateAsync(s => s.SetProperty(n => n.Read, true)) > 0)
+            await changes.Changed(ChangeArea.Notifications, me.Id);
+        return new Ok();
+    }
+
+    public async Task<Ok> MarkOneRead(Guid id)
+    {
+        var me = await User();
+        if (await ActiveNotices(me).Where(n => n.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.Read, true)) == 0)
+            throw Missing();
         await changes.Changed(ChangeArea.Notifications, me.Id);
         return new Ok();
     }
-    public async Task<NotificationList> GetNotifications(int page = 1)
+
+    public async Task<NotificationDeletion> DeleteRead(NotificationSelection selection)
     {
-        var notified = await User();
-                    var notifications = VisibleNotices(notified).Where(x => x.Kind != "message");
-                    const int notificationPageSize = 20;
-                    var notificationTotal = await notifications.CountAsync();
-                    page = Math.Min(page, Math.Max(1, (notificationTotal + notificationPageSize - 1) / notificationPageSize));
-                    var notices = await notifications.OrderByDescending(x => x.Created).ThenByDescending(x => x.Id).Skip((page - 1) * notificationPageSize).Take(notificationPageSize).Select(x => new Notice(x.Id, x.Kind, x.Text, x.Url, x.Read, x.Created)).ToListAsync();
-                    return new NotificationList(notices, await notifications.CountAsync(x => !x.Read), notificationTotal, page, notificationPageSize);
+        var me = await User();
+        ValidateSelection(selection);
+        var read = ListedNotices(me).Where(n => n.Read);
+        if (!selection.All) read = read.Where(n => selection.Ids.Contains(n.Id));
+        var undoId = Guid.NewGuid();
+        var undoUntil = DateTimeOffset.UtcNow.AddMinutes(5);
+        var deleted = await read.ExecuteUpdateAsync(s => s
+            .SetProperty(n => n.DeleteUndoId, (Guid?)undoId)
+            .SetProperty(n => n.DeleteUndoUntil, (DateTimeOffset?)undoUntil));
+        if (deleted == 0) return new(0, null);
+        await changes.Changed(ChangeArea.Notifications, me.Id);
+        return new(deleted, undoId);
+    }
+
+    public async Task<NotificationRestore> Restore(Guid undoId)
+    {
+        var me = await User();
+        var now = DateTimeOffset.UtcNow;
+        var restored = await VisibleNotices(me)
+            .Where(n => n.DeleteUndoId == undoId && n.DeleteUndoUntil > now)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(n => n.DeleteUndoId, (Guid?)null)
+                .SetProperty(n => n.DeleteUndoUntil, (DateTimeOffset?)null));
+        if (restored > 0) await changes.Changed(ChangeArea.Notifications, me.Id);
+        return new(restored);
+    }
+
+    private static void ValidateSelection(NotificationSelection selection)
+    {
+        if (selection.Ids == null || selection.Ids.Length > 100 || (!selection.All && selection.Ids.Length == 0))
+            throw new ApiException(400, "Select notifications to continue.");
+    }
+
+    public async Task<NotificationList> GetNotifications(int page = 1, string? filter = null)
+    {
+        var me = await User();
+        var notifications = ListedNotices(me);
+        var counts = await notifications.GroupBy(n => n.Read)
+            .Select(g => new { Read = g.Key, Count = g.Count() }).ToListAsync();
+        var unread = counts.SingleOrDefault(c => !c.Read)?.Count ?? 0;
+        var read = counts.SingleOrDefault(c => c.Read)?.Count ?? 0;
+        var filtered = filter switch
+        {
+            "read" => notifications.Where(n => n.Read),
+            "unread" => notifications.Where(n => !n.Read),
+            _ => notifications
+        };
+        var total = filter switch { "read" => read, "unread" => unread, _ => read + unread };
+        const int pageSize = 20;
+        page = Math.Clamp(page, 1, Math.Max(1, (total + pageSize - 1) / pageSize));
+        var notices = await filtered.OrderByDescending(n => n.Created).ThenByDescending(n => n.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(n => new Notice(n.Id, n.Kind, n.Text, n.Url, n.Read, n.Created)).ToListAsync();
+        return new NotificationList(notices, unread, total, page, pageSize) { Read = read };
     }
 }

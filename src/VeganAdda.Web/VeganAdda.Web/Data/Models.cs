@@ -262,6 +262,8 @@ public class Notification
     public string Url { get; set; } = "";
     /// <summary>Whether the member has read it.</summary>
     public bool Read { get; set; }
+    public Guid? DeleteUndoId { get; set; }
+    public DateTimeOffset? DeleteUndoUntil { get; set; }
     /// <summary>Notification creation time.</summary>
     public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
 }
@@ -485,6 +487,7 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         b.Entity<Saved>().HasKey(x => new { x.UserId, x.TargetId, x.Kind });
         b.Entity<Saved>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Notification>().HasIndex(x => new { x.UserId, x.Created });
+        b.Entity<Notification>().HasIndex(x => x.DeleteUndoUntil).HasFilter("\"DeleteUndoUntil\" IS NOT NULL");
         b.Entity<Notification>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Notification>().HasOne<Report>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ReportMessage>().HasOne<Report>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);

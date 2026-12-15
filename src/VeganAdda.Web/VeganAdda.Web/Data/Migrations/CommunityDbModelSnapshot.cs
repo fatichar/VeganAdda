@@ -531,6 +531,12 @@ namespace VeganAdda.Web.Data.Migrations
                     b.Property<DateTimeOffset>("Created")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("DeleteUndoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DeleteUndoUntil")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(600)
@@ -556,6 +562,9 @@ namespace VeganAdda.Web.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DeleteUndoUntil")
+                        .HasFilter("\"DeleteUndoUntil\" IS NOT NULL");
 
                     b.HasIndex("ReportId");
 
