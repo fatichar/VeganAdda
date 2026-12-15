@@ -275,33 +275,82 @@ public class CommunityTests(DatabaseFixture f)
         Assert.Equal(0, Assert.IsType<UnreadCounts>(await f.Call(b, "unread")).Messages);
         await using var verify = f.Db(); Assert.Equal(1, await verify.Notifications.CountAsync(n => n.UserId == b && n.Kind == "message"));
     }
-    [Fact] public async Task Notification_reads_and_single_bulk_and_all_deletions_are_owner_scoped()
+    [Fact] public async Task Notification_filters_read_and_delete_only_visible_owned_items()
     {
-        var a = await f.Member(); var b = await f.Member();
-        var own = Enumerable.Range(0, 55).Select(i => new VeganAdda.Web.Data.Notification { UserId = a, Text = "Update " + i, Kind = "request", Url = "/messages?tab=requests", Created = DateTimeOffset.UtcNow.AddMinutes(i) }).ToList();
-        var foreign = new VeganAdda.Web.Data.Notification { UserId = b, Text = "Private update", Kind = "request" };
-        await using (var db = f.Db()) { db.Notifications.AddRange(own); db.Notifications.Add(foreign); await db.SaveChangesAsync(); }
+        var a = await f.Member();
+        var b = await f.Member();
+        var own = Enumerable.Range(0, 55).Select(i => new Notification
+        {
+            UserId = a, Text = "Update " + i, Kind = "request", Url = "/messages?tab=requests",
+            Created = DateTimeOffset.UtcNow.AddMinutes(i)
+        }).ToList();
+        var foreign = new Notification { UserId = b, Text = "Private update", Kind = "request", Read = true };
+        var message = new Notification { UserId = a, Kind = "message", Read = true };
+        await using (var db = f.Db())
+        {
+            db.Notifications.AddRange(own);
+            db.Notifications.AddRange(foreign, message);
+            await db.SaveChangesAsync();
+        }
+
         var firstPage = Assert.IsType<NotificationList>(await f.Call(a, "notifications"));
         Assert.Equal(20, firstPage.Items.Count);
         Assert.Equal(55, firstPage.Total);
         Assert.Equal(1, firstPage.PageNumber);
-        var secondPage = Assert.IsType<NotificationList>(await f.Call(a, "notifications?page=2"));
+        var secondPage = Assert.IsType<NotificationList>(await f.Call(a, "notifications?page=2&filter=unread"));
         Assert.Equal(20, secondPage.Items.Count);
         Assert.Equal(2, secondPage.PageNumber);
         Assert.DoesNotContain(firstPage.Items.Select(n => n.Id), id => secondPage.Items.Any(n => n.Id == id));
         Assert.Equal(55, Assert.IsType<UnreadCounts>(await f.Call(a, "unread")).Notifications);
+
         await f.Call(a, $"notifications/{own[0].Id}/read", null, "POST");
         await f.Call(a, $"notifications/{own[0].Id}/read", null, "POST");
         Assert.Equal(54, Assert.IsType<UnreadCounts>(await f.Call(a, "unread")).Notifications);
         Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => f.Call(a, $"notifications/{foreign.Id}/read", null, "POST"))).Status);
         Assert.Equal(401, (await Assert.ThrowsAsync<ApiException>(() => f.Call(null, "notifications", new NotificationSelection([], true), "DELETE"))).Status);
-        await f.Call(a, "notifications", new NotificationSelection([own[0].Id]), "DELETE");
-        await f.Call(a, "notifications", new NotificationSelection([own[1].Id, own[2].Id, foreign.Id]), "DELETE");
-        await using (var db = f.Db()) { Assert.Equal(52, await db.Notifications.CountAsync(n => n.UserId == a)); Assert.False((await db.Notifications.FindAsync(foreign.Id))!.Read); }
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => f.Call(a, "notifications", new NotificationSelection([]), "DELETE"))).Status);
+
+        await f.Call(a, "notifications/read", new NotificationSelection([own[1].Id, foreign.Id]), "POST");
+        var read = Assert.IsType<NotificationList>(await f.Call(a, "notifications?page=3&filter=read"));
+        Assert.Equal(1, read.PageNumber);
+        Assert.Equal(2, read.Total);
+        Assert.Equal(2, read.Read);
+        Assert.Equal(53, read.Unread);
+        Assert.Equal(new[] { own[1].Id, own[0].Id }, read.Items.Select(n => n.Id));
+
+        var mixed = Assert.IsType<NotificationDeletion>(await f.Call(a, "notifications",
+            new NotificationSelection([own[0].Id, own[2].Id, foreign.Id]), "DELETE"));
+        Assert.Equal(1, mixed.Deleted);
+        Assert.NotNull(mixed.UndoId);
+        var allRead = Assert.IsType<NotificationDeletion>(await f.Call(a, "notifications", new NotificationSelection([], true), "DELETE"));
+        Assert.Equal(1, allRead.Deleted);
+        Assert.Equal(53, Assert.IsType<NotificationList>(await f.Call(a, "notifications")).Total);
+        Assert.Equal(53, Assert.IsType<UnreadCounts>(await f.Call(a, "unread")).Notifications);
+        Assert.Empty(Assert.IsType<NotificationList>(await f.Call(a, "notifications?filter=read")).Items);
+        Assert.Single(Assert.IsType<NotificationList>(await f.Call(b, "notifications")).Items);
+
+        var undoPath = $"notifications/undo/{mixed.UndoId}";
+        Assert.Equal(0, Assert.IsType<NotificationRestore>(await f.Call(b, undoPath, null, "POST")).Restored);
+        Assert.Equal(1, Assert.IsType<NotificationRestore>(await f.Call(a, undoPath, null, "POST")).Restored);
+        Assert.Equal(0, Assert.IsType<NotificationRestore>(await f.Call(a, undoPath, null, "POST")).Restored);
+        read = Assert.IsType<NotificationList>(await f.Call(a, "notifications?filter=read"));
+        Assert.Equal(own[0].Id, Assert.Single(read.Items).Id);
+        Assert.Equal(53, read.Unread);
+
+        await using (var db = f.Db())
+        {
+            var expired = (await db.Notifications.FindAsync(own[1].Id))!;
+            expired.DeleteUndoUntil = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync();
+            Assert.Null((await db.Notifications.FindAsync(message.Id))!.DeleteUndoId);
+            Assert.False((await db.Notifications.FindAsync(own[2].Id))!.Read);
+        }
+        Assert.Equal(0, Assert.IsType<NotificationRestore>(await f.Call(a, $"notifications/undo/{allRead.UndoId}", null, "POST")).Restored);
+
         await f.Call(a, "notifications/read", null, "POST");
         Assert.Equal(0, Assert.IsType<UnreadCounts>(await f.Call(a, "unread")).Notifications);
-        await f.Call(a, "notifications", new NotificationSelection([], true), "DELETE");
+        var acrossPages = Assert.IsType<NotificationDeletion>(await f.Call(a, "notifications", new NotificationSelection([], true), "DELETE"));
+        Assert.Equal(54, acrossPages.Deleted);
         Assert.Empty(Assert.IsType<NotificationList>(await f.Call(a, "notifications")).Items);
         Assert.Single(Assert.IsType<NotificationList>(await f.Call(b, "notifications")).Items);
     }

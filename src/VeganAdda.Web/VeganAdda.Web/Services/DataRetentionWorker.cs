@@ -17,9 +17,11 @@ public sealed class DataRetentionWorker(IServiceScopeFactory scopes, ILogger<Dat
                 await DeleteExpiredReports(stoppingToken);
                 await DeleteExpiredActivity(stoppingToken);
                 using var scope = scopes.CreateScope();
-                var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
-                await scope.ServiceProvider.GetRequiredService<CommunityDb>().ProfileReminderBatches
-                    .Where(batch => batch.Completed < cutoff).ExecuteDeleteAsync(stoppingToken);
+                var db = scope.ServiceProvider.GetRequiredService<CommunityDb>();
+                var now = DateTimeOffset.UtcNow;
+                var cutoff = now.AddDays(-30);
+                await db.ProfileReminderBatches.Where(batch => batch.Completed < cutoff).ExecuteDeleteAsync(stoppingToken);
+                await db.Notifications.Where(notice => notice.DeleteUndoUntil <= now).ExecuteDeleteAsync(stoppingToken);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {

@@ -1,83 +1,274 @@
 @page "/notifications"
 @inherits Screen
 <PageTitle>Notifications · VeganAdda</PageTitle>
+
 <div class="narrow">
-    <div class="section-heading notification-heading"><h1>Notifications</h1>@if (items?.Unread > 0) { <button class="secondary small-button" disabled="@Busy" @onclick="MarkRead">Mark all read</button> }</div>
-    <Feedback Error="@Error" />
+    <div class="section-heading notification-heading">
+        <h1>Notifications</h1>
+        @if (items?.Unread > 0)
+        {
+            <button class="secondary small-button" disabled="@Busy" @onclick="MarkAllRead">Mark all read</button>
+        }
+    </div>
+    <Feedback Error="@Error" Success="@Success" />
     @if (Session?.Id == null)
     {
-        <Empty Icon="notifications" Title="Your notifications" Text="Sign in to see connection requests and updates."><a href="/signin?returnUrl=%2Fnotifications" class="button">Sign in</a></Empty>
-    }
-    else if (items?.Items.Count == 0)
-    {
-        <Empty Icon="notifications_none" Title="No notifications" Text="Connection requests and updates will appear here." />
+        <Empty Icon="notifications" Title="Your notifications" Text="Sign in to see connection requests and updates.">
+            <a href="/signin?returnUrl=%2Fnotifications" class="button">Sign in</a>
+        </Empty>
     }
     else if (items != null)
     {
-        <div class="notification-toolbar">
-            <label class="notification-select"><input type="checkbox" aria-label="Select shown notifications" checked="@(items.Items.Count > 0 && items.Items.All(n => selected.Contains(n.Id)))" @onchange="SelectShown" disabled="@Busy" />Select shown</label>
-            @if (selected.Count > 0) { <button class="text-button danger" disabled="@Busy" @onclick="DeleteSelected">Delete selected (@selected.Count)</button> }
-            <button class="text-button danger" disabled="@Busy" @onclick="() => confirmAll = true">Delete all</button>
-        </div>
-        @if (confirmAll)
-        {
-            <div class="notice" role="alert"><p>Delete all notifications, including older ones?</p><button class="danger-button" disabled="@Busy" @onclick="DeleteAll">Delete all notifications</button><button class="text-button" @onclick="() => confirmAll = false">Cancel</button></div>
-        }
-        <div class="notification-list">
-            @foreach (var n in items.Items)
+        <div class="tab-row" role="group" aria-label="Filter notifications">
+            @foreach (var option in Filters)
             {
-                var reportReply = n.Kind == ReportNotification.Kind;
-                var label = reportReply ? $"Report update, {Date(n.Created)}" : n.Text;
-                <article class="notification card @(n.Read ? "" : "unread")" @key="n.Id">
-                    <label class="notification-select"><input type="checkbox" aria-label="@($"Select notification: {label}")" checked="@selected.Contains(n.Id)" @onchange="e => Select(n.Id, e)" disabled="@Busy" /></label>
-                    <a class="notification-content" href="@n.Url" @onclick="() => Open(n)" @onclick:preventDefault>
-                        <span class="notice-symbol"><Icon Name="@(n.Kind switch { "admin-appointed" => "admin_panel_settings", "admin-revoked" => "person_off", "declined" => "person_remove", ReportNotification.Kind => "shield", _ => "person_add" })" /></span>
-                        <div><strong>@n.Text</strong><small>@Date(n.Created)</small></div>
-                        <Icon Name="arrow_forward" />
-                    </a>
-                    <button class="icon-button danger" aria-label="@($"Delete notification: {label}")" disabled="@Busy" @onclick="() => Delete([n.Id])"><Icon Name="delete" /></button>
-                </article>
+                <button class="chip @(filter == option.Value ? "active" : "")"
+                        aria-pressed="@(filter == option.Value ? "true" : "false")" disabled="@Busy"
+                        @onclick="() => SetFilter(option.Value)">
+                    @option.Label
+                    @if (option.Value == "unread")
+                    {
+                        <span>· @items.Unread</span>
+                    }
+                </button>
             }
         </div>
-        <Pagination PageNumber="@(page)" PageSize="@items.PageSize" Total="@items.Total" Busy="@Busy" PageChanged="SetPage" />
+
+        @if (lastDeletion is { UndoId: Guid undoId } deletion)
+        {
+            <div class="feedback success notification-feedback">
+                <span role="status">@NotificationCount(deletion.Deleted) deleted.</span>
+                <button class="text-button" disabled="@Busy" @onclick="() => UndoDelete(undoId)">Undo</button>
+            </div>
+        }
+
+        @if (items.Items.Count == 0)
+        {
+            <Empty Icon="notifications_none" Title="@EmptyTitle" Text="@EmptyText" />
+        }
+        else
+        {
+            <div class="notification-toolbar notification-actions" role="group" aria-label="Notification actions">
+                @if (allReadSelected)
+                {
+                    <span role="status">@items.Read read selected across all pages</span>
+                    <button class="text-button" disabled="@Busy" @onclick="ClearSelection">Clear selection</button>
+                }
+                else
+                {
+                    <label class="notification-select">
+                        <input type="checkbox" checked="@(items.Items.All(n => selected.Contains(n.Id)))"
+                               @onchange="SelectShown" disabled="@Busy" />Select this page
+                    </label>
+                    @if (items.Read > 0 && filter != "unread")
+                    {
+                        <button class="text-button" disabled="@Busy" @onclick="SelectAllRead">Select all read</button>
+                    }
+                }
+                @if (SelectedUnread > 0)
+                {
+                    <button class="text-button" disabled="@Busy" @onclick="MarkSelectedRead">Mark as read (@SelectedUnread)</button>
+                }
+                @if (SelectedRead > 0)
+                {
+                    <button class="text-button danger" disabled="@Busy" @onclick="DeleteSelected">Delete read (@SelectedRead)</button>
+                }
+            </div>
+            @if (confirmAllRead)
+            {
+                <div class="notice" role="alert">
+                    <p>Delete all @NotificationCount(items.Read) you’ve already read, including older ones?</p>
+                    <button class="danger-button" disabled="@Busy" @onclick="DeleteAllRead">Delete all read</button>
+                    <button class="text-button" disabled="@Busy" @onclick="() => confirmAllRead = false">Cancel</button>
+                </div>
+            }
+            <div class="notification-list">
+                @foreach (var n in items.Items)
+                {
+                    var label = n.Kind == ReportNotification.Kind ? $"Report update, {Date(n.Created)}" : n.Text;
+                    <article class="notification card @(n.Read ? "" : "unread")" @key="n.Id">
+                        <label class="notification-select">
+                            <input type="checkbox" aria-label="@($"Select notification: {label}")"
+                                   checked="@(allReadSelected ? n.Read : selected.Contains(n.Id))"
+                                   @onchange="e => Select(n.Id, e)" disabled="@(Busy || allReadSelected)" />
+                        </label>
+                        <a class="notification-content" href="@n.Url" @onclick="() => Open(n)" @onclick:preventDefault>
+                            <span class="notice-symbol">
+                                <Icon Name="@(n.Kind switch { "admin-appointed" => "admin_panel_settings", "admin-revoked" => "person_off", "declined" => "person_remove", ReportNotification.Kind => "shield", _ => "person_add" })" />
+                            </span>
+                            <div><strong>@n.Text</strong><small>@Date(n.Created)</small></div>
+                            <Icon Name="arrow_forward" />
+                        </a>
+                        @if (n.Read)
+                        {
+                            <button class="icon-button danger" aria-label="@($"Delete notification: {label}")"
+                                    disabled="@(Busy || allReadSelected)" @onclick="() => Delete(new NotificationSelection([n.Id]))">
+                                <Icon Name="delete" />
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="icon-button" aria-label="@($"Mark notification as read: {label}")"
+                                    disabled="@(Busy || allReadSelected)" @onclick="() => MarkRead(new NotificationSelection([n.Id]))">
+                                <Icon Name="done" />
+                            </button>
+                        }
+                    </article>
+                }
+            </div>
+            <Pagination PageNumber="@(page)" PageSize="@items.PageSize" Total="@items.Total" Busy="@Busy" PageChanged="SetPage" />
+        }
     }
 </div>
+
 @code {
+    private static readonly (string Value, string Label)[] Filters = [("all", "All"), ("unread", "Unread"), ("read", "Read")];
+
     protected override ChangeArea ChangeInterests => ChangeArea.Notifications | ChangeArea.Connections | ChangeArea.Profiles;
-    NotificationList? items;
-    readonly HashSet<Guid> selected = [];
-    bool confirmAll; int page = 1;
-    protected override async Task OnInitializedAsync() { await base.OnInitializedAsync(); if (Session?.Id != null) await Run(Refresh); }
+    private NotificationList? items;
+    private NotificationDeletion? lastDeletion;
+    private readonly HashSet<Guid> selected = [];
+    private string filter = "all";
+    private int page = 1;
+    private int refreshVersion;
+    private bool allReadSelected;
+    private bool confirmAllRead;
+
+    private int SelectedUnread => allReadSelected ? 0 : items?.Items.Count(n => !n.Read && selected.Contains(n.Id)) ?? 0;
+    private int SelectedRead => allReadSelected ? items?.Read ?? 0 : items?.Items.Count(n => n.Read && selected.Contains(n.Id)) ?? 0;
+    private string EmptyTitle => filter switch { "unread" => "You’re all caught up", "read" => "No read notifications", _ => "No notifications" };
+    private string EmptyText => filter switch
+    {
+        "unread" => "You have no unread notifications.",
+        "read" => "Notifications appear here when you mark them as read.",
+        _ => "Connection requests and updates will appear here."
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        if (Session?.Id != null) await Run(Refresh);
+    }
+
     protected override async Task Refresh()
     {
         if (Session?.Id == null) return;
-        items = await Api.Get<NotificationList>($"notifications?page={page}");
-        page = items.PageNumber;
-        if (items.Items.Count == 0) confirmAll = false;
+        var version = ++refreshVersion;
+        var result = await GetPage(page, filter);
+        if (version == refreshVersion) ShowPage(result);
     }
-    Task MarkRead() => Run(async () => { await Api.Send<Ok>("notifications/read"); await Refresh(); });
-    Task SetPage(int value) { page = value; return Run(Refresh); }
-    async Task Open(Notice notice)
+
+    private Task<NotificationList> GetPage(int number, string status) =>
+        Api.Get<NotificationList>($"notifications?page={number}&filter={status}");
+
+    private void ShowPage(NotificationList result)
     {
-        if (Busy) return;
-        await Run(async () =>
+        items = result;
+        page = result.PageNumber;
+        selected.IntersectWith(result.Items.Select(n => n.Id));
+        if (result.Read == 0) ClearAllReadSelection();
+    }
+
+    private Task SetFilter(string value) => filter == value ? Task.CompletedTask : ChangePage(1, value);
+
+    private Task SetPage(int value) => ChangePage(value, filter);
+
+    private Task ChangePage(int number, string status) => Act(async () =>
+    {
+        var result = await GetPage(number, status);
+        ++refreshVersion;
+        if (filter != status) ClearSelection();
+        else selected.Clear();
+        filter = status;
+        ShowPage(result);
+    });
+
+    private async Task Open(Notice notice)
+    {
+        await Act(async () =>
         {
-            await Api.Send<Ok>($"notifications/{notice.Id}/read");
+            if (!notice.Read) await Api.Send<Ok>($"notifications/{notice.Id}/read");
             Nav.NavigateTo(notice.Url);
         });
     }
-    void Select(Guid id, ChangeEventArgs e) { if (e.Value is true) selected.Add(id); else selected.Remove(id); }
-    void SelectShown(ChangeEventArgs e) { if (items == null) return; if (e.Value is true) selected.UnionWith(items.Items.Select(n => n.Id)); else selected.ExceptWith(items.Items.Select(n => n.Id)); }
-    Task DeleteSelected() => Delete(selected.ToArray());
-    Task DeleteAll() => Delete([], true);
-    async Task Delete(Guid[] ids, bool all = false)
+
+    private void Select(Guid id, ChangeEventArgs e)
     {
-        if (Busy) return;
-        await Run(async () =>
-        {
-            await Api.Send<Ok>("notifications", new NotificationSelection(ids, all), "DELETE");
-            if (all) selected.Clear(); else selected.ExceptWith(ids);
-            confirmAll = false; await Refresh();
-        });
+        if (e.Value is true) selected.Add(id);
+        else selected.Remove(id);
     }
+
+    private void SelectShown(ChangeEventArgs e)
+    {
+        if (items == null) return;
+        if (e.Value is true) selected.UnionWith(items.Items.Select(n => n.Id));
+        else selected.Clear();
+    }
+
+    private void SelectAllRead()
+    {
+        selected.Clear();
+        allReadSelected = true;
+    }
+
+    private void ClearSelection()
+    {
+        selected.Clear();
+        ClearAllReadSelection();
+    }
+
+    private void ClearAllReadSelection()
+    {
+        allReadSelected = false;
+        confirmAllRead = false;
+    }
+
+    private Guid[] SelectedIds(bool read) =>
+        items?.Items.Where(n => n.Read == read && selected.Contains(n.Id)).Select(n => n.Id).ToArray() ?? [];
+
+    private Task MarkAllRead() => MarkRead(null);
+    private Task MarkSelectedRead() => MarkRead(new NotificationSelection(SelectedIds(false)));
+
+    private Task MarkRead(NotificationSelection? selection) => Act(async () =>
+    {
+        Success = "";
+        await Api.Send<Ok>("notifications/read", selection);
+        if (selection == null) selected.Clear();
+        else selected.ExceptWith(selection.Ids);
+        await Refresh();
+    });
+
+    private Task DeleteSelected()
+    {
+        if (allReadSelected)
+        {
+            confirmAllRead = true;
+            return Task.CompletedTask;
+        }
+        return Delete(new NotificationSelection(SelectedIds(true)));
+    }
+
+    private Task DeleteAllRead() => Delete(new NotificationSelection([], All: true));
+
+    private Task Delete(NotificationSelection selection) => Act(async () =>
+    {
+        Success = "";
+        var result = await Api.Send<NotificationDeletion>("notifications", selection, "DELETE");
+        if (result.Deleted > 0) lastDeletion = result;
+        else Success = "No read notifications to delete.";
+        if (selection.All) ClearSelection();
+        else selected.ExceptWith(selection.Ids);
+        await Refresh();
+    });
+
+    private Task UndoDelete(Guid id) => Act(async () =>
+    {
+        Success = "";
+        var result = await Api.Send<NotificationRestore>($"notifications/undo/{id}");
+        lastDeletion = null;
+        Success = result.Restored > 0 ? $"{NotificationCount(result.Restored)} restored." : "This deletion can no longer be undone.";
+        await Refresh();
+    });
+
+    private static string NotificationCount(int count) => count == 1 ? "1 notification" : $"{count} notifications";
 }
