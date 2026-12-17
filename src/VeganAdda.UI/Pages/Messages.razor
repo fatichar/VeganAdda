@@ -70,7 +70,7 @@ else
                         <a class="icon-button mobile-back" href="/messages" aria-label="Back to chats"><Icon Name="arrow_back" /></a>
                         @if (SelectedPersonId is { } profileId && Selected?.BlockedByMe != true)
                         {
-                            <a class="chat-person" href="/people/@profileId">@ChatIdentity</a>
+                            <a class="chat-person" href="@PublicLinks.Person(profileId)">@ChatIdentity</a>
                         }
                         else
                         {
@@ -89,8 +89,8 @@ else
                                     }
                                     else
                                     {
-                                    <a href="/people/@personId">View profile</a>
-                                    <a href="/people/@personId#safety">Report member</a>
+                                    <a href="@PublicLinks.Person(personId)">View profile</a>
+                                    <a href="@(PublicLinks.Person(personId) + "#safety")">Report member</a>
                                     @if (messagePage.CanMessage) { <button class="text-button danger" @onclick='() => Ask("remove")'>Remove connection</button> }
                                     <button class="text-button danger" @onclick='() => Ask("block")'>Block member</button>
                                     }
@@ -163,7 +163,7 @@ else
                                     <button class="secondary" disabled="@Busy" @onclick='() => ConnectionAction(selectedRequest, "decline")'>Decline</button>
                                 }
                                 else { <button class="secondary" disabled="@Busy" @onclick='() => ConnectionAction(selectedRequest, "cancel")'>Cancel request</button> }
-                                <a class="text-button" href="/people/@selectedRequest.Person.Id">View profile</a>
+                                <a class="text-button" href="@PublicLinks.Person(selectedRequest.Person.Id)">View profile</a>
                             </div>
                         </div>
                     }
@@ -175,7 +175,7 @@ else
                     }
                     else if (Selected?.ReferralOnly == true && SelectedPersonId is { } referralProfile)
                     {
-                        <div class="notice">This vegan confirmation request does not create a connection. <a href="/people/@referralProfile?action=connect">Connect to chat</a>.</div>
+                        <div class="notice">This vegan confirmation request does not create a connection. <a href="@(PublicLinks.Person(referralProfile) + "?action=connect")">Connect to chat</a>.</div>
                     }
                     else if (Selected?.BlockedByMe == true)
                     {

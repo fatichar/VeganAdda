@@ -37,6 +37,8 @@ public interface IForumApi
     Task<string[]> SuggestForumTags(string prefix);
     /// <summary>Page 0 opens where the viewer stopped reading; a post opens the page that holds it.</summary>
     Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null);
+    /// <summary>The same, by the discussion's public key (see <see cref="PublicLinks"/>).</summary>
+    Task<ForumDiscussion> GetDiscussion(string key, int page, Guid? post = null);
     Task<Ok> MarkForumRead(Guid id, ForumReadInput input);
     Task<Ok> SaveTopic(Guid id, ForumTopicInput input, bool create);
     Task<Ok> AddReply(Guid id, ForumReplyInput input);

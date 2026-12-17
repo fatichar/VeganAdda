@@ -16,6 +16,9 @@ public sealed class FeatureContext(CommunityDb db, IActor actor, IChangeBus chan
     public IWebHostEnvironment Environment { get; } = environment;
 }
 
+/// <summary>Tables whose rows have short public addresses; see <see cref="PublicLinks"/>.</summary>
+public enum PublicKeyTable { Accounts, Events, ForumThreads }
+
 public abstract class FeatureService(FeatureContext context)
 {
     protected readonly CommunityDb db = context.Db;
@@ -59,6 +62,21 @@ public abstract class FeatureService(FeatureContext context)
         if (string.IsNullOrEmpty(value)) return "";
         if (System.Text.RegularExpressions.Regex.IsMatch(value, @"^/media/[a-f0-9]{32}\.(jpg|png|webp)$")) return value;
         throw new ApiException(400, "Please upload a supported photo.");
+    }
+    /// <summary>The id a short public key (or an address ending in one) names, before any visibility check.</summary>
+    protected async Task<Guid> Resolve(PublicKeyTable table, string? key, CancellationToken ct = default)
+    {
+        if (PublicLinks.KeyFrom(key) is not { } publicKey) throw Missing();
+        // Each query matches the table's unique index on right("Id"::text, 12).
+        var sql = table switch
+        {
+            PublicKeyTable.Accounts => "SELECT \"Id\" AS \"Value\" FROM \"Accounts\" WHERE right(\"Id\"::text, 12) = {0}",
+            PublicKeyTable.Events => "SELECT \"Id\" AS \"Value\" FROM \"Events\" WHERE right(\"Id\"::text, 12) = {0}",
+            PublicKeyTable.ForumThreads => "SELECT \"Id\" AS \"Value\" FROM \"ForumThreads\" WHERE right(\"Id\"::text, 12) = {0}",
+            _ => throw new ArgumentOutOfRangeException(nameof(table))
+        };
+        var ids = await db.Database.SqlQueryRaw<Guid>(sql, publicKey).ToListAsync(ct);
+        return ids is [var id] ? id : throw Missing();
     }
     protected void Notice(Guid user, string kind, string text, string url) => db.Notifications.Add(new() { UserId = user, Kind = kind, Text = text, Url = url });
 }

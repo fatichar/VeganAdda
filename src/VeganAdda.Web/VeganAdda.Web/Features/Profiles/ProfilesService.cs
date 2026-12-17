@@ -132,10 +132,21 @@ public sealed class ProfilesService(FeatureContext context, ProfileVisibility vi
                     var canRefer = await trust.CanCreateReferral(me.Id);
                     return own == null ? new ProfileInput { Name = me.Name, CanRefer = canRefer } : new ProfileInput { Name = own.Name, BirthYear = own.BirthDate?.Year, BirthMonth = own.BirthDate?.Month, BirthDay = own.HasExactBirthDate ? own.BirthDate?.Day : null, City = own.City, Country = own.Country, State = own.State, SavePreciseLocation = own.HasPreciseLocation, Latitude = own.HasPreciseLocation ? own.Latitude : null, Longitude = own.HasPreciseLocation ? own.Longitude : null, Bio = own.Bio, Profession = own.Profession, Gender = own.Gender, Photo = own.Photo, PhotoFocus = PeopleProjection.GetPhotoFocus(own), Interests = own.Interests, LookingFor = own.LookingFor, Instagram = own.Instagram, LinkedIn = own.LinkedIn, Website = own.Website, Public = own.Public, DefaultAttendeeVisible = own.DefaultAttendeeVisible, VeganVerified = own.VeganVerified, ReviewNote = own.ReviewNote, CanRefer = canRefer, IsVegan = own.IsVegan, HasReferrer = await db.Referrals.AnyAsync(r => r.ReferredId == me.Id) };
     }
+    /// <summary>A profile by its public key or id, as in /people/{key}.</summary>
+    public async Task<Person> GetPerson(string key)
+    {
+        await ActiveViewer();
+        if (!Viewer.HasValue) throw new ApiException(401, "Sign in to view member profiles.");
+        return await Detail(Guid.TryParse(key, out var id) ? id : await Resolve(PublicKeyTable.Accounts, key));
+    }
     public async Task<Person> GetPerson(Guid id)
     {
         await ActiveViewer();
         if (!Viewer.HasValue) throw new ApiException(401, "Sign in to view member profiles.");
+        return await Detail(id);
+    }
+    private async Task<Person> Detail(Guid id)
+    {
         var person = await visibility.Query(true).SingleOrDefaultAsync(p => p.Id == id) ?? throw Missing();
         return await people.Detail(person);
     }

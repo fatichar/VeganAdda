@@ -43,7 +43,7 @@
                     @for (var i = 0; i < published.EventIds.Length; i++)
                     {
                         var date = review.Dates[i];
-                        <li><a href="/events/@published.EventIds[i]">@FormatStart(date.LocalStart) · @date.Venue</a></li>
+                        <li><a href="@PublicLinks.Event(published.EventIds[i], "")">@FormatStart(date.LocalStart) · @date.Venue</a></li>
                     }
                 </ul>
                 <div class="actions"><a class="button" href="/events">View events</a><a class="button secondary" href="/events/post">Your events</a></div>

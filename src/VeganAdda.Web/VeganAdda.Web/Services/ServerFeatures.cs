@@ -20,6 +20,8 @@ public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads
     public Task<string[]> SuggestForumTags(string prefix) => Call<Features.Forum.ForumService, string[]>(s => s.SuggestTags(prefix));
     public Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null)
         => Read(ReadRoutes.ForumDiscussion(id, page, post), () => Call<Features.Forum.ForumService, ForumDiscussion>(s => s.GetDiscussion(id, page, post)));
+    public Task<ForumDiscussion> GetDiscussion(string key, int page, Guid? post = null)
+        => Read(ReadRoutes.ForumDiscussion(key, page, post), () => Call<Features.Forum.ForumService, ForumDiscussion>(s => s.GetDiscussion(key, page, post)));
     public Task<Ok> MarkForumRead(Guid id, ForumReadInput input) => Call<Features.Forum.ForumService, Ok>(s => s.MarkRead(id, input));
     public Task<Ok> SaveTopic(Guid id, ForumTopicInput input, bool create)
         => Call<Features.Forum.ForumService, Ok>(s => s.SaveTopic(id, input, create));
@@ -84,6 +86,7 @@ public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads
         => Read(ReadRoutes.Saved(peoplePage, eventsPage), () => Call<SavedService, SavedItems>(service => service.GetSaved(peoplePage, eventsPage)));
     public Task<ProfileInput> GetProfile() => Read(ReadRoutes.Profile, () => Call<ProfilesService, ProfileInput>(service => service.GetProfile()));
     public Task<Person> GetPerson(Guid id) => Read(ReadRoutes.Person(id), () => Call<ProfilesService, Person>(service => service.GetPerson(id)));
+    public Task<Person> GetPerson(string key) => Read(ReadRoutes.Person(key), () => Call<ProfilesService, Person>(service => service.GetPerson(key)));
     public Task<Page<Person>> SearchPeople(DiscoveryInput input) => Read(ReadRoutes.People(input), () => Call<DiscoveryService, Page<Person>>(service => service.SearchPeople(input)));
     public Task<Ok> SaveProfile(ProfileInput input) => Call<ProfilesService, Ok>(service => service.SaveProfile(input));
 }

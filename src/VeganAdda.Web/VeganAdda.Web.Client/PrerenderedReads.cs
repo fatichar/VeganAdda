@@ -105,8 +105,10 @@ public static class ReadRoutes
     public static string Stats(int days) => $"admin/stats?days={days}";
     public static string ForumTopics(string tag, int page, string category, string sort)
         => $"forum?tag={Uri.EscapeDataString(tag)}&page={page}&category={Uri.EscapeDataString(category)}&sort={Uri.EscapeDataString(sort)}";
-    public static string ForumDiscussion(Guid id, int page, Guid? post) => $"forum/{id}?page={page}" + (post is null ? "" : $"&post={post}");
-    public static string Person(Guid id) => $"people/{id}";
+    public static string ForumDiscussion(Guid id, int page, Guid? post) => ForumDiscussion(id.ToString(), page, post);
+    public static string ForumDiscussion(string key, int page, Guid? post) => $"forum/{key}?page={page}" + (post is null ? "" : $"&post={post}");
+    public static string Person(Guid id) => Person(id.ToString());
+    public static string Person(string key) => $"people/{key}";
 
     // Null when the search needs coordinates, which are posted rather than put in a URL.
     public static string? People(DiscoveryInput input)

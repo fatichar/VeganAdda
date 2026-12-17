@@ -12,6 +12,10 @@ namespace VeganAdda.Web.Features.Events;
 
 public sealed class EventsService(FeatureContext context, EventProjection projection, ProfileVisibility visibility, LifecycleEvents lifecycle, ActivityRecorder activity) : FeatureService(context)
 {
+    /// <summary>An event by its public key or id, as in /events/{slug}-{key}.</summary>
+    public async Task<EventCard> GetEvent(string key) =>
+        await GetEvent(Guid.TryParse(key, out var id) ? id : await Resolve(PublicKeyTable.Events, key));
+
     public async Task<EventCard> GetEvent(Guid id)
     {
         await ActiveViewer();

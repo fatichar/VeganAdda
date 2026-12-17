@@ -9,7 +9,7 @@ public static class ProfilesEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/people/{id}", (string id, ProfilesService service) => Json(service.GetPerson(Guid.Parse(id)))).WithName("Profiles_Get_0").AllowAnonymous();
+        api.MapGet("/people/{id}", (string id, ProfilesService service) => Json(service.GetPerson(id))).WithName("Profiles_Get_0").AllowAnonymous();
         api.MapGet("/profile", (ProfilesService service) => Json(service.GetProfile())).WithName("Profiles_Get_1").RequireAuthorization();
         api.MapPost("/profile", (HttpContext ctx, ProfilesService service) => Json(service.SaveProfile(Body<ProfileInput>(ctx)))).WithName("Profiles_Post_2").RequireAuthorization();
         var phone = api.MapGroup("/profile/phone").RequireAuthorization();

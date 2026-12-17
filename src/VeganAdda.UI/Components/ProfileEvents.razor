@@ -9,7 +9,7 @@
             {
                 var local = TimeZoneInfo.ConvertTime(item.Start, TimeZoneInfo.FindSystemTimeZoneById(item.TimeZone));
                 <li @key="item.Id">
-                    <a href="/events/@item.Id">@item.Title</a>
+                    <a href="@PublicLinks.Event(item.Id, item.Title)">@item.Title</a>
                     <small class="muted">
                         <time datetime="@item.Start.ToString("O")">@local.ToString("ddd, d MMM yyyy · h:mm tt")</time>
                         · @item.City

@@ -122,7 +122,7 @@ else if (!showSchedule && cards is { } listing)
 
     async Task Attend(ScheduledEvent ev)
     {
-        if (!ReadyForAction($"/events/{ev.Id}?action=attend")) return;
+        if (!ReadyForAction($"{PublicLinks.Event(ev.Id, ev.Title)}?action=attend")) return;
         await Act(async () =>
         {
             var attending = !ev.Attending;
@@ -134,7 +134,7 @@ else if (!showSchedule && cards is { } listing)
 
     async Task Save(EventCard ev)
     {
-        if (!ReadyForAction($"/events/{ev.Id}?action=save")) return;
+        if (!ReadyForAction($"{PublicLinks.Event(ev.Id, ev.Title)}?action=save")) return;
         await Act(async () =>
         {
             await Api.Send<Ok>($"events/{ev.Id}/save");

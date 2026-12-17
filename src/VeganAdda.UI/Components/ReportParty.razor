@@ -1,7 +1,7 @@
 @* A party to a member report, linked to their profile when one exists. *@
 @if (Id is { } id && HasProfile)
 {
-    <a href="/people/@id" target="_blank" rel="noopener">@Name</a>
+    <a href="@PublicLinks.Person(id)" target="_blank" rel="noopener">@Name</a>
 }
 else
 {

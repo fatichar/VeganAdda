@@ -171,7 +171,7 @@
                     <p>Private messages are between connected members. Once you're connected, press Reply privately again.</p>
                     <div class="actions">
                         <button type="button" class="secondary" @onclick="() => connectWith = null">Cancel</button>
-                        <a class="button" href="@($"/people/{other.Id}?action=connect")">Connect</a>
+                        <a class="button" href="@($"{PublicLinks.Person(other.Id)}?action=connect")">Connect</a>
                     </div>
                 </section>
             </div>
@@ -240,9 +240,11 @@
 @code {
     /// <summary>The address part after /forum/: the discussion's id, usually after its title.</summary>
     [Parameter] public string Key { get; set; } = "";
-    private Guid Id => ForumLinks.IdFrom(Key) ?? Guid.Empty;
+    private Guid Id => discussion?.Topic.Id ?? Guid.Empty;
+    private string? loadedKey;
+    private Guid? loadedPost;
     private bool Member => Session?.Id is not null;
-    private string Canonical => ForumLinks.Discussion(Id, discussion?.Topic.Title ?? "");
+    private string Canonical => PublicLinks.Discussion(Id, discussion?.Topic.Title ?? "");
     private string Description => discussion is { } shown ? ForumStructuredData.Summary(shown.Body, shown.Topic.Title) : "";
     [SupplyParameterFromQuery] public Guid? Post { get; set; }
     private ForumAuthor? connectWith;
@@ -262,6 +264,9 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        var key = PublicLinks.KeyFrom(Key);
+        // Correcting the address to the canonical one changes Key but not the discussion.
+        if (discussion is not null && key == loadedKey && Post == loadedPost) return;
         discussion = null;
         connectWith = null;
         scrollTo = null;
@@ -272,15 +277,17 @@
         ResetAction();
         // Anyone may read a discussion; members finish their basic profile first.
         if (Member && Session?.BasicProfileComplete != true) return;
-        if (ForumLinks.IdFrom(Key) is null)
+        if (key is null)
         {
             Error = "This discussion isn't available.";
             return;
         }
         await Run(async () =>
         {
-            discussion = await Forum.GetDiscussion(Id, Post is null ? 0 : 1, Post);
+            discussion = await Forum.GetDiscussion(key, Post is null ? 0 : 1, Post);
+            (loadedKey, loadedPost) = (key, Post);
             if (discussion.ResumeAt is { } resume) scrollTo = discussion.ResumeIsNew ? "forum-new" : $"reply-{resume}";
+            CorrectAddress(Canonical);
         });
     }
 
@@ -331,8 +338,9 @@
     private async Task OpenQuote(string source)
     {
         if (discussion is not { } current) return;
-        if (!source.StartsWith($"/forum/{Id:D}?", StringComparison.OrdinalIgnoreCase)
-            && !source.StartsWith($"{Canonical}?", StringComparison.OrdinalIgnoreCase)
+        var path = source.Split('?')[0];
+        if (!path.StartsWith("/forum/", StringComparison.OrdinalIgnoreCase)
+            || PublicLinks.KeyFrom(path["/forum/".Length..]) != PublicLinks.Key(current.Topic.Id)
             || !Guid.TryParse(source.AsSpan(source.LastIndexOf('=') + 1), out var post))
         {
             Nav.NavigateTo(source);

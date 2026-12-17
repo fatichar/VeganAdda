@@ -47,7 +47,7 @@ public sealed class CommunityService(FeatureContext context,
                 case "people":
                     if (parts.Length > 1)
                     {
-                        return await profiles.GetPerson(Guid.Parse(parts[1]));
+                        return await profiles.GetPerson(parts[1]);
                     }
                     return await discovery.SearchPeople(new DiscoveryInput { Sort = string.IsNullOrEmpty(Q("sort")) ? DiscoverySort.Age : Q("sort"), ConnectionsOnly = Q("connectionsOnly") == "true", Event = Q("event"), CheckedIn = Q("checkedIn") == "true", Country = Q("country"), State = Q("state"), City = Q("city"), Search = Q("search"), Genders = Q("gender").Split(',', StringSplitOptions.RemoveEmptyEntries), Interest = Q("interest"), Intent = Q("intent"), VerifiedVegansOnly = Q("verifiedVegansOnly") == "true", IncludeNonVegan = Q("includeNonVegan") == "true", MinAge = ParseAge(Q("minAge")), MaxAge = ParseAge(Q("maxAge")), Seed = int.TryParse(Q("seed"), out var seed) ? seed : 0, Page = page });
                 case "profile": return await profiles.GetProfile();
@@ -55,7 +55,7 @@ public sealed class CommunityService(FeatureContext context,
                 case "conversations":
                     if (parts.Length == 1) return await messaging.Conversations();
                     return await messaging.Messages(parts[1], long.TryParse(Q("before"), out var before) ? before : long.MaxValue, long.TryParse(Q("after"), out var after) ? after : null);
-                case "events": return parts.Length > 1 ? await events.GetEvent(Guid.Parse(parts[1])) : await events.ListEvents(Q("city"), page, Q("includePast") == "true", Q("country"), Q("state"));
+                case "events": return parts.Length > 1 ? await events.GetEvent(parts[1]) : await events.ListEvents(Q("city"), page, Q("includePast") == "true", Q("country"), Q("state"));
                 case "saved": return await saved.GetSaved(EndpointSupport.PageFor(Q("peoplePage")), EndpointSupport.PageFor(Q("eventsPage")));
                 case "inbox": return await inbox.GetInbox(EndpointSupport.PageFor(Q("chatPage")), EndpointSupport.PageFor(Q("requestPage")), Q("key") is { Length: > 0 } key ? key : null);
                 case "notifications": return await notifications.GetNotifications(page, Q("filter"));

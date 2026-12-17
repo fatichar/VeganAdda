@@ -66,6 +66,10 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
             .Select(group => group.Key).Take(8).ToArrayAsync(ct);
     }
 
+    /// <summary>A discussion by its public key, as in /forum/{slug}-{key}.</summary>
+    public async Task<ForumDiscussion> GetDiscussion(string key, int page, Guid? post = null, CancellationToken ct = default) =>
+        await GetDiscussion(await Resolve(PublicKeyTable.ForumThreads, key, ct), page, post, ct);
+
     public async Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null, CancellationToken ct = default)
     {
         var me = await Reader();
@@ -175,7 +179,7 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         if (thread.Category == input.Category) return new();
         thread.Category = input.Category;
         if (moderating)
-            Notice(thread.AuthorId, "forum_moved", $"Your forum discussion was moved to {ForumCategories.Name(input.Category)}.", $"/forum/{id}");
+            Notice(thread.AuthorId, "forum_moved", $"Your forum discussion was moved to {ForumCategories.Name(input.Category)}.", PublicLinks.Discussion(id, thread.Title));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         if (moderating) await changes.Changed(ChangeArea.Notifications, thread.AuthorId);
@@ -211,7 +215,7 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
 
         db.ForumPosts.Add(new() { Id = input.Id, ThreadId = id, AuthorId = me.Id, Body = body, Images = Attachments(input.Images, me.Id, []), Created = DateTimeOffset.UtcNow });
         if (thread.AuthorId != me.Id)
-            Notice(thread.AuthorId, "forum_reply", "Someone replied to your forum discussion.", $"/forum/{id}");
+            Notice(thread.AuthorId, "forum_reply", "Someone replied to your forum discussion.", PublicLinks.Discussion(id, thread.Title));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         if (thread.AuthorId != me.Id) await changes.Changed(ChangeArea.Notifications, thread.AuthorId);

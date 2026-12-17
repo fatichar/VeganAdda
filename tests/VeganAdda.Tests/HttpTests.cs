@@ -112,7 +112,7 @@ public class HttpTests : IDisposable
         }
         using var client = Client();
         var html = await client.GetStringAsync($"/events/{id.ToString("D").ToUpperInvariant()}?utm_source=search");
-        Assert.Contains($"rel=\"canonical\" href=\"https://veganadda.com/events/{id:D}\"", html);
+        Assert.Contains($"rel=\"canonical\" href=\"https://veganadda.com/events/canonical-test-{PublicLinks.Key(id)}\"", html);
         Assert.DoesNotContain("noindex", html);
     }
 
@@ -127,9 +127,11 @@ public class HttpTests : IDisposable
         var api = await client.GetFromJsonAsync<ForumDiscussion>($"/api/forum/{id}?page=1");
         Assert.Equal("Test Member", api!.Topic.Author.Name);
         Assert.False(api.CanReply);
+        var key = PublicLinks.Key(id);
+        Assert.Equal(id, (await client.GetFromJsonAsync<ForumDiscussion>($"/api/forum/{key}?page=1"))!.Topic.Id);
 
-        var canonical = $"https://veganadda.com/forum/crispy-tofu-at-home-{id:D}";
-        foreach (var path in new[] { $"/forum/{id}", $"/forum/old-title-{id}?post={id}", canonical[21..] })
+        var canonical = $"https://veganadda.com/forum/crispy-tofu-at-home-{key}";
+        foreach (var path in new[] { $"/forum/{key}", $"/forum/{id}", $"/forum/old-title-{id}?post={id}", canonical[21..] })
         {
             var html = await client.GetStringAsync(path);
             Assert.Contains($"rel=\"canonical\" href=\"{canonical}\"", html);
@@ -576,13 +578,13 @@ public class HttpTests : IDisposable
         await f.Call(b, "connections/accept", new ConnectionInput(a), "POST");
         var chat = "/messages/" + VeganAdda.Web.Features.Shared.FeatureService.Pair(a, b);
         using var client = Client(a);
-        Assert.Contains($"<a class=\"chat-person\" href=\"/people/{b}\"", await client.GetStringAsync(chat));
+        Assert.Contains($"<a class=\"chat-person\" href=\"/people/{PublicLinks.Key(b)}\"", await client.GetStringAsync(chat));
 
         // A blocked member's profile is hidden, so the header is no longer a link.
         await f.Call(a, $"people/{b}/block", new { }, "POST");
         var blocked = await client.GetStringAsync(chat);
         Assert.Contains("<div class=\"chat-person\"", blocked);
-        Assert.DoesNotContain($"href=\"/people/{b}\"", blocked);
+        Assert.DoesNotContain($"href=\"/people/{PublicLinks.Key(b)}\"", blocked);
     }
 
     [Fact]
