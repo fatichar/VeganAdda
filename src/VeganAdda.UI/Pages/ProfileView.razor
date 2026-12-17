@@ -1,4 +1,4 @@
-@page "/people/{Id:guid}"
+@page "/people/{Key}"
 @inherits Screen
 <PageTitle>@(person?.Name ?? "Member") · VeganAdda</PageTitle>
 <a class="back-link" href="/"><Icon Name="arrow_back" />Back to discovery</a><Feedback Error="@Error" Success="@Success" />
@@ -10,17 +10,20 @@ else if (person?.VeganStatusUnverified == true) { <p class="notice" role="status
 else if (Loaded && Session?.Id == null) { <Empty Title="Sign in to view this profile" Text="Member profiles are visible to signed-in members only."><a class="button" href="/signin?returnUrl=@E(Current)">Sign in</a></Empty> }
 else if (!Busy && Error == "") { <Empty Title="This profile isn't available" Text="It may be private or no longer part of the community." /> }
 @code {
-    [Parameter] public Guid Id { get; set; }
+    [Parameter] public string Key { get; set; } = "";
+    Guid Id => person?.Id ?? Guid.Empty;
+    // The short address, usable before the profile loads, such as when signing in first.
+    string Path => "/people/" + (PublicLinks.KeyFrom(Key) ?? Key);
     [SupplyParameterFromQuery] public string? Action { get; set; }
     Person? person, connecting; bool actionDone, confirmBlock;
     string VeganLabel => person?.IsVegan switch { true => person?.VeganVerified == true ? "Vegan · verified" : "Vegan · unverified", false => "Not vegan", _ => "Vegan status not set" };
     protected override async Task OnInitializedAsync() { await base.OnInitializedAsync(); }
     protected override Task OnParametersSetAsync() => Run(Refresh);
-    protected override async Task Refresh() { if (Session?.Id != null) person = await Profiles.GetPerson(Id); }
-    protected override async Task OnAfterRenderAsync(bool first) { await base.OnAfterRenderAsync(first); if (!actionDone && Action != null && person != null && Session?.Id != null) { actionDone = true; if (!ReadyForAction(Current)) return; if (Action == "connect") await Connect(); else if (Action == "save" && !person.Saved) await Save(); Nav.NavigateTo("/people/" + Id, replace: true); StateHasChanged(); } }
-    Task Connect() { if (Session?.Id == null) Platform.SignIn($"/people/{Id}?action=connect"); else if (!Session.BasicProfileComplete) Nav.NavigateTo($"/onboarding?returnUrl={E($"/people/{Id}?action=connect")}"); else if (person!.Relationship == "connected") Nav.NavigateTo("/messages/" + Pair()); else if (person.Relationship is "sent" or "received") Nav.NavigateTo("/messages/" + Pair()); else connecting = person; return Task.CompletedTask; }
+    protected override async Task Refresh() { if (Session?.Id != null && PublicLinks.KeyFrom(Key) is { } key) { person = await Profiles.GetPerson(key); CorrectAddress(PublicLinks.Person(person.Id)); } }
+    protected override async Task OnAfterRenderAsync(bool first) { await base.OnAfterRenderAsync(first); if (!actionDone && Action != null && person != null && Session?.Id != null) { actionDone = true; if (!ReadyForAction(Current)) return; if (Action == "connect") await Connect(); else if (Action == "save" && !person.Saved) await Save(); Nav.NavigateTo(Path, replace: true); StateHasChanged(); } }
+    Task Connect() { if (Session?.Id == null) Platform.SignIn($"{Path}?action=connect"); else if (!Session.BasicProfileComplete) Nav.NavigateTo($"/onboarding?returnUrl={E($"{Path}?action=connect")}"); else if (person!.Relationship == "connected") Nav.NavigateTo("/messages/" + Pair()); else if (person.Relationship is "sent" or "received") Nav.NavigateTo("/messages/" + Pair()); else connecting = person; return Task.CompletedTask; }
     string Pair() => string.CompareOrdinal(Session!.Id.ToString(), Id.ToString()) < 0 ? $"{Session.Id:N}_{Id:N}" : $"{Id:N}_{Session.Id:N}";
-    async Task Save() { if (!ReadyForAction($"/people/{Id}?action=save")) return; await Act(async () => { await Api.Send<Ok>($"people/{Id}/save"); await Refresh(); Success = person!.Saved ? "Saved to your people." : "Removed from saved people."; }); }
+    async Task Save() { if (!ReadyForAction($"{Path}?action=save")) return; await Act(async () => { await Api.Send<Ok>($"people/{Id}/save"); await Refresh(); Success = person!.Saved ? "Saved to your people." : "Removed from saved people."; }); }
     Task Sent() => Run(async () => { await Refresh(); Success = "Connection request sent."; });
     Task Block() => Act(async () => { await Api.Send<Ok>($"people/{Id}/block"); Nav.NavigateTo("/settings"); });
 }

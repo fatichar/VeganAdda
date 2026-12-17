@@ -12,6 +12,8 @@ public static class ForumEndpoints
         forum.MapGet("/tags", (HttpContext c, ForumService s) => Json(s.SuggestTags(Q(c, "prefix"), c.RequestAborted))).WithName("Forum_Tags");
         forum.MapGet("/{id:guid}", (Guid id, HttpContext c, ForumService s) => Json(s.GetDiscussion(id, Q(c, "page") == "0" ? 0 : Page(c),
             Guid.TryParse(Q(c, "post"), out var post) ? post : null, c.RequestAborted))).WithName("Forum_Discussion").AllowAnonymous();
+        forum.MapGet("/{key:length(12)}", (string key, HttpContext c, ForumService s) => Json(s.GetDiscussion(key, Q(c, "page") == "0" ? 0 : Page(c),
+            Guid.TryParse(Q(c, "post"), out var post) ? post : null, c.RequestAborted))).WithName("Forum_DiscussionByKey").AllowAnonymous();
         forum.MapPut("/{id:guid}/read", (Guid id, HttpContext c, ForumService s) => Json(s.MarkRead(id, Body<ForumReadInput>(c), c.RequestAborted))).WithName("Forum_Read");
         forum.MapPost("/{id:guid}", (Guid id, HttpContext c, ForumService s) => Json(s.SaveTopic(id, Body<ForumTopicInput>(c), true, c.RequestAborted))).WithName("Forum_Create");
         forum.MapPut("/{id:guid}", (Guid id, HttpContext c, ForumService s) => Json(s.SaveTopic(id, Body<ForumTopicInput>(c), false, c.RequestAborted))).WithName("Forum_Edit");

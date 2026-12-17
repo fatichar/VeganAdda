@@ -1,11 +1,12 @@
-@page "/events/{Id:guid}"
+@page "/events/{Key}"
 @inherits Screen
 <PageTitle>@(ev?.Title ?? "Event") · VeganAdda</PageTitle>
-<SearchMetadata EventAvailable="@available" />
+@* Null availability means not yet known (or a transient error), so neither a canonical nor noindex is emitted. *@
+<SearchMetadata Canonical="@(available == true && ev is not null ? Canonical : null)" Loading="@(available is null)" />
 <a class="back-link" href="/events"><Icon Name="arrow_back" />All events</a><Feedback Error="@Error" Success="@Success" />
 @if (ev != null) { <section class="event-detail-hero">@if (ev.Cover != "") { <img src="@ev.Cover" alt="" /> }<div class="event-detail-title"><span class="badge">@(ev.Demo ? "Fictional sample event · development only" : "Community event")</span><h1>@ev.Title</h1><div class="event-meta"><span><Icon Name="calendar_today" />@Date(ev.Start, ev.TimeZone)@if (ev.End.HasValue) { <span> – @Date(ev.End, ev.TimeZone)</span> }</span><span><Icon Name="location_on" />@ev.City · @ev.Venue</span></div><p>Times are local to the event venue.</p></div></section><div class="event-detail-grid"><section class="card"><h2>What it is</h2><p class="event-description">@ev.Description</p>
 <div class="attendance-box"><button @onclick="Attend" disabled="@Busy"><Icon Name="@(ev.Attending ? "check_circle" : "event_available")" />@(ev.Attending ? "I'm attending · undo" : "I'm attending")</button><button class="secondary" @onclick="Save" disabled="@Busy"><Icon Name="@(ev.Saved ? "bookmark" : "bookmark_border")" />@(ev.Saved ? "Saved" : "Save for later")</button>
-    <ShareLink @key="ev.Id" Label="Share event" Title="@ev.Title" Path="@($"events/{ev.Id:D}")" />
+    <ShareLink @key="ev.Id" Label="Share event" Title="@ev.Title" Path="@(Canonical.TrimStart('/'))" />
     @if (ev.CanEdit) { <a class="button secondary" href="/events/post/@ev.Id"><Icon Name="edit" />Edit event</a> }
     <a class="button secondary" href="/events/post?copy=@ev.Id"><Icon Name="content_copy" />Duplicate event</a>
 </div><p class="small muted">Attendance here is a community signal. It is not a ticket purchase or official organizer registration.</p>
@@ -15,11 +16,11 @@
         <h3 id="event-contacts-title">Contact Person(s)</h3>
         @if (ev.Creator is { } creator)
         {
-            <a class="external-link" href="/people/@creator.Id"><span>@creator.Name <small class="muted">· Event poster</small></span><Icon Name="arrow_forward" /></a>
+            <a class="external-link" href="@PublicLinks.Person(creator.Id)"><span>@creator.Name <small class="muted">· Event poster</small></span><Icon Name="arrow_forward" /></a>
         }
         @foreach (var contact in ev.Contacts)
         {
-            <a class="external-link" href="/people/@contact.Id">@contact.Name<Icon Name="arrow_forward" /></a>
+            <a class="external-link" href="@PublicLinks.Person(contact.Id)">@contact.Name<Icon Name="arrow_forward" /></a>
         }
     </section>
 }
@@ -34,37 +35,44 @@ else if (ev.Organizer != "") { <p>Organizer · @ev.Organizer</p> }
 else if (ev.Attending && ev.Start > DateTimeOffset.UtcNow) { <p class="small muted">Check-in opens when the event starts.</p> }
 </section><aside class="card attendee-card"><h2>Meet fellow attendees</h2><a class="button secondary full" href="/?event=@Id">Browse attendees</a><a class="text-button full" href="/?event=@Id&checkedIn=true">See checked-in people<Icon Name="arrow_forward" /></a><p class="small muted">Only signed-in members can see people who choose to appear. Check-ins are self-reported.</p></aside></div> }
 @code {
-    [Parameter] public Guid Id { get; set; }
+    [Parameter] public string Key { get; set; } = "";
+    string? PublicKey => PublicLinks.KeyFrom(Key);
+    Guid Id => ev?.Id ?? Guid.Empty;
+    string Canonical => ev is null ? Path : PublicLinks.Event(ev.Id, ev.Title);
+    // The short address, usable before the event loads, such as when signing in first.
+    string Path => "/events/" + (PublicKey ?? Key);
     [SupplyParameterFromQuery] public string? Action { get; set; }
     EventCard? ev; bool actionDone;
     // Null until the event is known to exist or be gone, so transient failures emit neither canonical nor noindex.
-    bool? available; Guid loadedId;
+    bool? available; string? loadedKey;
     long refreshVersion;
     bool EventRunning => ev?.Start <= DateTimeOffset.UtcNow && (ev?.End ?? ev?.Start?.AddHours(4)) > DateTimeOffset.UtcNow;
     bool IsCheckedIn => ev?.CheckedInUntil > DateTimeOffset.UtcNow && EventRunning;
     protected override async Task OnInitializedAsync() { await base.OnInitializedAsync(); }
     protected override Task OnParametersSetAsync()
     {
-        if (Id != loadedId) { ev = null; available = null; loadedId = Id; }
+        if (PublicKey != loadedKey) { ev = null; available = null; loadedKey = PublicKey; }
         return Run(Refresh);
     }
     protected override async Task Refresh()
     {
         // Only the latest lookup can update the page, even when the event ID stays the same.
         var version = ++refreshVersion;
-        var id = Id;
+        var key = PublicKey;
         try
         {
-            var loaded = await Api.Get<EventCard>("events/" + id);
-            if (version != refreshVersion || id != Id) return;
+            if (key is null) throw new ApiException(404, "This item is no longer available.");
+            var loaded = await Api.Get<EventCard>("events/" + key);
+            if (version != refreshVersion || key != PublicKey) return;
             ev = loaded; available = true;
+            CorrectAddress(Canonical);
         }
-        catch (Exception) when (version != refreshVersion || id != Id) { }
+        catch (Exception) when (version != refreshVersion || key != PublicKey) { }
         catch (ApiException ex) when (ex.Status == 404) { ev = null; available = false; throw; }
     }
-    protected override async Task OnAfterRenderAsync(bool first) { await base.OnAfterRenderAsync(first); if (!actionDone && Action != null && ev != null && Session?.Id != null) { actionDone = true; if (!ReadyForAction(Current)) return; if (Action == "save" && !ev.Saved) await Save(); else if (Action == "attend" && !ev.Attending) await Attend(); Nav.NavigateTo("/events/" + Id, replace: true); StateHasChanged(); } }
-    async Task Attend() { if (!ReadyForAction($"/events/{Id}?action=attend")) return; await Act(async () => { var visibility = ev!.Attending ? false : (await Api.Get<ProfileInput>("profile")).DefaultAttendeeVisible; await Api.Send<Ok>($"events/{Id}/attendance", new AttendanceInput(!ev.Attending, visibility)); await Refresh(); Success = ev!.Attending ? "You're attending. Check the organizer's registration requirements separately." : "Your attendance has been removed."; }); }
-    async Task Save() { if (!ReadyForAction($"/events/{Id}?action=save")) return; await Act(async () => { await Api.Send<Ok>($"events/{Id}/save"); await Refresh(); Success = "Your saved events are updated."; }); }
+    protected override async Task OnAfterRenderAsync(bool first) { await base.OnAfterRenderAsync(first); if (!actionDone && Action != null && ev != null && Session?.Id != null) { actionDone = true; if (!ReadyForAction(Current)) return; if (Action == "save" && !ev.Saved) await Save(); else if (Action == "attend" && !ev.Attending) await Attend(); Nav.NavigateTo(Canonical, replace: true); StateHasChanged(); } }
+    async Task Attend() { if (!ReadyForAction($"{Path}?action=attend")) return; await Act(async () => { var visibility = ev!.Attending ? false : (await Api.Get<ProfileInput>("profile")).DefaultAttendeeVisible; await Api.Send<Ok>($"events/{Id}/attendance", new AttendanceInput(!ev.Attending, visibility)); await Refresh(); Success = ev!.Attending ? "You're attending. Check the organizer's registration requirements separately." : "Your attendance has been removed."; }); }
+    async Task Save() { if (!ReadyForAction($"{Path}?action=save")) return; await Act(async () => { await Api.Send<Ok>($"events/{Id}/save"); await Refresh(); Success = "Your saved events are updated."; }); }
     Task Visibility(ChangeEventArgs e) => Act(async () => { await Api.Send<Ok>($"events/{Id}/attendance", new AttendanceInput(true, (bool)e.Value!)); await Refresh(); Success = "Your attendee visibility is updated."; });
     Task CheckIn() => Act(async () => { var checkingIn = !IsCheckedIn; await Api.Send<Ok>($"events/{Id}/check-in", new CheckInInput(checkingIn)); await Refresh(); Success = checkingIn ? "You're checked in. Meet people through Discover." : "You're checked out. You're still marked as attending."; });
 }

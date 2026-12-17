@@ -70,7 +70,7 @@
     private bool closed, canEdit, uploading;
     private int Excess => body.Length - ForumLimits.ReplyLength;
     private string Heading => Id is null ? "Start a discussion" : "Edit discussion";
-    private string Back => Id is null ? "/forum" : $"/forum/{Id}";
+    private string Back => Id is null ? "/forum" : PublicLinks.Discussion(Id.Value, title);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -106,6 +106,6 @@
         var id = Id ?? draftId;
         if (!ForumCategories.Exists(category)) throw new ApiException(400, "Choose a category.");
         await Forum.SaveTopic(id, new(title, body, tags, audience == "verified", closed, images, category), Id is null);
-        Nav.NavigateTo(ForumLinks.Discussion(id, title.Trim()));
+        Nav.NavigateTo(PublicLinks.Discussion(id, title.Trim()));
     });
 }

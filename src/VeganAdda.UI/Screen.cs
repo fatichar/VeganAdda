@@ -40,6 +40,17 @@ public class Screen : ComponentBase, IDisposable
         if (!Session.BasicProfileComplete) { Nav.NavigateTo("/onboarding?returnUrl=" + Uri.EscapeDataString(Current)); return; }
         await Run(action);
     }
+    /// <summary>Replaces the address with the canonical one, such as a short link with its title, keeping the query.</summary>
+    protected void CorrectAddress(string canonical)
+    {
+        // Prerendering would turn this into a redirect; the canonical link already tells search engines.
+        if (!RendererInfo.IsInteractive) return;
+        var current = Current;
+        var cut = current.IndexOfAny(['?', '#']);
+        var path = cut < 0 ? current : current[..cut];
+        if (Uri.UnescapeDataString(path) == canonical) return;
+        Nav.NavigateTo(canonical + (cut < 0 ? "" : current[cut..]), replace: true);
+    }
     protected bool ReadyForAction(string target)
     {
         if (Session?.Id == null) { Platform.SignIn(target); return false; }

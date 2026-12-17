@@ -46,7 +46,7 @@ else {
                 <p class="small muted">@string.Join(", ", new[] { item.Venue, item.City, item.State, item.Country }.Where(x => x != ""))</p>
                 @if (item.Description != "") { <p class="admin-event-description">@item.Description</p> }
                 @if (item.Organizer != "") { <small>Contact: @item.Organizer</small> }
-                <div class="actions"><button class="secondary small-button" @onclick="() => Edit(item)">Edit event</button>@if (item.Published) { <a class="text-button" href="/events/@item.Id">View event<Icon Name="arrow_forward" /></a> }</div></div>
+                <div class="actions"><button class="secondary small-button" @onclick="() => Edit(item)">Edit event</button>@if (item.Published) { <a class="text-button" href="@PublicLinks.Event(item.Id, item.Title)">View event<Icon Name="arrow_forward" /></a> }</div></div>
             </article>
         }</section>
         @if (edit != null) {
@@ -168,7 +168,7 @@ else {
                     var profile = memberProfile;
                     <div id="member-profile-@p.Id" class="admin-member-details">
                         <h2 class="sr-only">Profile details for @profile.Name</h2>
-                        <div class="admin-profile-summary"><Avatar Name="@profile.Name" Photo="@profile.Photo" VeganVerified="@profile.VeganVerified" Size="large" /><div><small>@string.Join(", ", new[] { profile.City, profile.State, profile.Country }.Where(x => !string.IsNullOrWhiteSpace(x)))</small>@if (p.BasicProfileComplete && !p.Suspended) { <a class="button secondary small-button" href="@($"/people/{profile.Id}")" target="_blank" rel="noopener">Open full profile <Icon Name="open_in_new" /></a> }</div></div>
+                        <div class="admin-profile-summary"><Avatar Name="@profile.Name" Photo="@profile.Photo" VeganVerified="@profile.VeganVerified" Size="large" /><div><small>@string.Join(", ", new[] { profile.City, profile.State, profile.Country }.Where(x => !string.IsNullOrWhiteSpace(x)))</small>@if (p.BasicProfileComplete && !p.Suspended) { <a class="button secondary small-button" href="@($"{PublicLinks.Person(profile.Id)}")" target="_blank" rel="noopener">Open full profile <Icon Name="open_in_new" /></a> }</div></div>
                         @if (profile.VeganVerificationPending) { <p class="notice">@(profile.Verification?.ReadyForReview == true ? "A verification request is ready for review. Check the social profile, evidence and referral confirmations." : "Verification requested; waiting for a verified vegan to confirm.")</p> }
                         @if (!string.IsNullOrWhiteSpace(profile.Profession)) { <p class="profile-profession">@profile.Profession</p> }
                         <p class="profile-bio">@(string.IsNullOrWhiteSpace(profile.Bio) ? "No bio provided." : profile.Bio)</p>
@@ -239,7 +239,7 @@ else {
                     }
                     @if (report.ForumTarget is { } target)
                     {
-                        <p><a href="/forum/@target.DiscussionId">Open forum discussion</a></p>
+                        <p><a href="@PublicLinks.Discussion(target.DiscussionId, "")">Open forum discussion</a></p>
                         <p class="muted">@(target.IsReply ? "Reported reply" : "Reported discussion")</p>
                         <blockquote class="reported-forum-content">@(target.Body is { } reported ? ForumFormat.ToPlain(reported) : "This post has been deleted.")</blockquote>
                         <ForumImages Images="target.Images ?? []" />

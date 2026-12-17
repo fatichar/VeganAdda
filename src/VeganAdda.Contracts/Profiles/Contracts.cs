@@ -64,6 +64,8 @@ public interface IProfilesApi
 {
     Task<ProfileInput> GetProfile();
     Task<Person> GetPerson(Guid id);
+    /// <summary>The same, by the member's public key (see <see cref="PublicLinks"/>).</summary>
+    Task<Person> GetPerson(string key);
     Task<Page<Person>> SearchPeople(DiscoveryInput input);
     Task<Ok> SaveProfile(ProfileInput input);
 }

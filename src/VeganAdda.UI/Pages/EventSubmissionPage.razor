@@ -40,7 +40,7 @@ else if (profile != null) {
     {
         <article class="card admin-row" @key="item.Id">
             <div>
-                @if (item.Published) { <strong><a href="/events/@item.Id">@item.Title</a></strong> }
+                @if (item.Published) { <strong><a href="@PublicLinks.Event(item.Id, item.Title)">@item.Title</a></strong> }
                 else { <strong>@item.Title</strong> }
                 <small>@item.City · @item.SubmissionStatus</small>
                 @if (item.ReviewNote != null) { <small class="error-text">@item.ReviewNote</small> }
@@ -112,7 +112,7 @@ else if (profile != null) {
         var eventId = await Api.Send<Guid>("event-submissions", edit);
         var isNewEvent = edit.Id == Guid.Empty;
         NewEvent();
-        if (isNewEvent) { Nav.NavigateTo($"/events/{eventId}"); return; }
+        if (isNewEvent) { Nav.NavigateTo(PublicLinks.Event(eventId, "")); return; }
         Success = wasPublished ? "Your event was updated." : "Your event is published.";
         await Refresh();
     });

@@ -1,7 +1,7 @@
 <div class="forum-byline">
     @if (Linked)
     {
-        <a href="/people/@Author.Id">
+        <a href="@PublicLinks.Person(Author.Id)">
             <Avatar Name="@Author.Name" Photo="@Author.Photo" Focus="Author.PhotoFocus" VeganVerified="Author.VeganVerified" Size="member-thumbnail" />
         </a>
     }
@@ -12,7 +12,7 @@
     <div>
         @if (Linked)
         {
-            <a class="forum-byline-name" href="/people/@Author.Id">@Author.Name</a>
+            <a class="forum-byline-name" href="@PublicLinks.Person(Author.Id)">@Author.Name</a>
         }
         else
         {

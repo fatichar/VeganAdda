@@ -19,7 +19,7 @@ public static class SitemapEndpoints
             var discussions = await forum.PublicDiscussions(c.RequestAborted);
             var urls = FixedPages.Select(path => Url(path))
                 .Concat(ForumCategories.All.Select(category => Url($"/forum?category={category.Id}")))
-                .Concat(discussions.Select(d => Url(ForumLinks.Discussion(d.Id, d.Title), d.Updated)));
+                .Concat(discussions.Select(d => Url(PublicLinks.Discussion(d.Id, d.Title), d.Updated)));
             var xml = new XDocument(new XDeclaration("1.0", "UTF-8", null), new XElement(Ns + "urlset", urls));
             c.Response.Headers.CacheControl = "public, max-age=3600";
             return Results.Text(xml.Declaration + "\n" + xml.Root, "application/xml; charset=utf-8");

@@ -214,6 +214,7 @@ public class DiscoveryScrollTests
         public Task<Page<Person>> SearchPeople(DiscoveryInput input) { Pages.Add(input.Page); Sorts.Add(input.Sort); Seeds.Add(input.Seed); Searches.Add(input.Search); return Results.Dequeue()(); }
         public Task<ProfileInput> GetProfile() => throw new NotSupportedException();
         public Task<Person> GetPerson(Guid id) => throw new NotSupportedException();
+        public Task<Person> GetPerson(string key) => throw new NotSupportedException();
         public Task<Ok> SaveProfile(ProfileInput input) => throw new NotSupportedException();
     }
 }

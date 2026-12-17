@@ -8,6 +8,7 @@ public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISave
         => transport.Get<Page<ForumTopic>>(ReadRoutes.ForumTopics(tag, page, category, sort));
     public Task<string[]> SuggestForumTags(string prefix) => transport.Get<string[]>($"forum/tags?prefix={Uri.EscapeDataString(prefix)}");
     public Task<ForumDiscussion> GetDiscussion(Guid id, int page, Guid? post = null) => transport.Get<ForumDiscussion>(ReadRoutes.ForumDiscussion(id, page, post));
+    public Task<ForumDiscussion> GetDiscussion(string key, int page, Guid? post = null) => transport.Get<ForumDiscussion>(ReadRoutes.ForumDiscussion(key, page, post));
     public Task<Ok> MarkForumRead(Guid id, ForumReadInput input) => transport.Send<Ok>($"forum/{id}/read", input, "PUT");
     public Task<Ok> SaveTopic(Guid id, ForumTopicInput input, bool create) => transport.Send<Ok>($"forum/{id}", input, create ? "POST" : "PUT");
     public Task<Ok> AddReply(Guid id, ForumReplyInput input) => transport.Send<Ok>($"forum/{id}/replies", input);
@@ -62,6 +63,7 @@ public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISave
     public Task<StatsReport> GetStats(int days) => transport.Get<StatsReport>(ReadRoutes.Stats(days));
     public Task<ProfileInput> GetProfile() => transport.Get<ProfileInput>(ReadRoutes.Profile);
     public Task<Person> GetPerson(Guid id) => transport.Get<Person>(ReadRoutes.Person(id));
+    public Task<Person> GetPerson(string key) => transport.Get<Person>(ReadRoutes.Person(key));
     public Task<Ok> SaveProfile(ProfileInput input) => transport.Send<Ok>("profile", input);
     public Task<Page<Person>> SearchPeople(DiscoveryInput input) => ReadRoutes.People(input) is { } path
         ? transport.Get<Page<Person>>(path)

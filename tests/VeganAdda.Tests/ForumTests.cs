@@ -469,14 +469,19 @@ public class ForumTests(DatabaseFixture database)
     public void Discussion_addresses_carry_a_readable_title_and_still_find_the_discussion(string title, string slug)
     {
         var id = Guid.NewGuid();
-        Assert.Equal(slug, ForumLinks.Slug(title));
-        var link = ForumLinks.Discussion(id, title);
-        Assert.Equal(slug.Length == 0 ? $"/forum/{id:D}" : $"/forum/{slug}-{id:D}", link);
-        Assert.Equal(id, ForumLinks.IdFrom(link["/forum/".Length..]));
-        Assert.Equal(id, ForumLinks.IdFrom(id.ToString("D")));
-        Assert.Null(ForumLinks.IdFrom("new"));
-        Assert.Null(ForumLinks.IdFrom("x" + id.ToString("D")));
-        Assert.True(ForumLinks.Slug(new string('a', 30) + " " + new string('b', 40)).Length <= 60);
+        Assert.Equal(slug, PublicLinks.Slug(title));
+        var link = PublicLinks.Discussion(id, title);
+        var key = id.ToString("N")[^12..];
+        Assert.Equal(key, PublicLinks.Key(id));
+        Assert.Equal(slug.Length == 0 ? $"/forum/{key}" : $"/forum/{slug}-{key}", link);
+        Assert.Equal(key, PublicLinks.KeyFrom(link["/forum/".Length..]));
+        // Addresses that end in the whole id name the same discussion.
+        Assert.Equal(key, PublicLinks.KeyFrom(id.ToString("D").ToUpperInvariant()));
+        Assert.Equal(key, PublicLinks.KeyFrom($"old-title-{id:D}"));
+        Assert.Null(PublicLinks.KeyFrom("new"));
+        Assert.Null(PublicLinks.KeyFrom("x" + key));
+        Assert.Null(PublicLinks.KeyFrom("crisp-tofu-" + key[..11] + "g"));
+        Assert.True(PublicLinks.Slug(new string('a', 30) + " " + new string('b', 40)).Length <= 60);
     }
 
     private Task<T> Call<T>(Guid? member, Func<ForumService, Task<T>> operation) => database.Feature(member, operation);
