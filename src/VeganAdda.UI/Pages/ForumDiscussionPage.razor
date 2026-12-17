@@ -32,7 +32,7 @@
         <article class="forum-post forum-opening" id="forum-opening">
             <header class="forum-post-header">
                 <ForumByline Author="topic.Author" Created="topic.Created" Linked="Member" />
-                @if (MayRemove(topic.Author.Id))
+                @if (MayRemove(topic.Author.Id) || MayMove(topic.Author.Id))
                 {
                     <details class="forum-menu" data-menu>
                         <summary aria-label="Discussion actions" title="Discussion actions"><Icon Name="more_horiz" /></summary>
@@ -41,7 +41,14 @@
                             {
                                 <a href="/forum/@Id/edit">Edit discussion</a>
                             }
-                            <button type="button" disabled="@Busy" @onclick="() => ChooseAction(null, remove: true)">Delete discussion</button>
+                            @if (MayMove(topic.Author.Id))
+                            {
+                                <button type="button" disabled="@Busy" @onclick="() => ChooseMove(topic.Category)">Move to another category</button>
+                            }
+                            @if (MayRemove(topic.Author.Id))
+                            {
+                                <button type="button" disabled="@Busy" @onclick="() => ChooseAction(null, remove: true)">Delete discussion</button>
+                            }
                         </div>
                     </details>
                 }
@@ -169,6 +176,28 @@
                 </section>
             </div>
         }
+        @if (moving)
+        {
+            <div class="modal-backdrop">
+                <section class="modal" role="dialog" aria-modal="true" aria-labelledby="forum-move-title">
+                    <h2 id="forum-move-title">Move discussion</h2>
+                    <Feedback Error="@Error" />
+                    <form @onsubmit="Move" @onsubmit:preventDefault>
+                        <label for="forum-move-category">Category</label>
+                        <select id="forum-move-category" required @bind="moveTo">
+                            @foreach (var category in ForumCategories.All)
+                            {
+                                <option value="@category.Id">@category.Name</option>
+                            }
+                        </select>
+                        <div class="actions">
+                            <button type="button" class="secondary" disabled="@Busy" @onclick="ResetAction">Cancel</button>
+                            <button type="submit" class="button" disabled="@(Busy || moveTo == topic.Category)">Move</button>
+                        </div>
+                    </form>
+                </section>
+            </div>
+        }
         @if (removing || reporting)
         {
             <div class="modal-backdrop">
@@ -227,7 +256,8 @@
     private ForumTextBox? composer;
     private string[] replyImages = [];
     private int Excess => ForumQuotes.LengthWithoutLinks(replyBody) - ForumLimits.ReplyLength;
-    private bool removing, reporting, uploading;
+    private bool removing, reporting, moving, uploading;
+    private string moveTo = "";
     private Guid? actionReplyId;
 
     protected override async Task OnParametersSetAsync()
@@ -256,6 +286,8 @@
 
     private Task Load(int page) => Run(async () => discussion = await Forum.GetDiscussion(Id, page));
     private bool MayRemove(Guid author) => Session?.Id == author || Session?.IsAdmin == true;
+    // The server checks this too; moderators may tidy categories but not delete.
+    private bool MayMove(Guid author) => Session?.Id == author || Session?.IsAdmin == true || Session?.IsModerator == true;
 
     private Task Reply() => Act(async () =>
     {
@@ -430,9 +462,25 @@
         reporting = !remove;
     }
 
+    private void ChooseMove(string category)
+    {
+        ResetAction();
+        moveTo = category;
+        moving = true;
+    }
+
+    private Task Move() => Act(async () =>
+    {
+        var category = moveTo;
+        await Forum.MoveForumTopic(Id, new(category));
+        ResetAction();
+        Success = $"Moved to {ForumCategories.Name(category)}.";
+        discussion = await Forum.GetDiscussion(Id, discussion?.Replies.PageNumber ?? 1);
+    });
+
     private void ResetAction()
     {
-        removing = reporting = false;
+        removing = reporting = moving = false;
         actionReplyId = null;
         reason = details = Error = "";
     }

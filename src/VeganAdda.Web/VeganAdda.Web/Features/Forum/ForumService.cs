@@ -162,6 +162,26 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
         return new();
     }
 
+    /// <summary>Moves a discussion to another category. Its author, administrators and active moderators may do this.</summary>
+    public async Task<Ok> MoveTopic(Guid id, ForumMoveInput input, CancellationToken ct = default)
+    {
+        if (!ForumCategories.Exists(input.Category)) throw new ApiException(400, "Choose a category from the list.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var me = await LockWriter(ct);
+        await PairLock(LockKey(id));
+        var thread = await VisibleThread(id, ct);
+        var moderating = thread.AuthorId != me.Id;
+        if (moderating && !me.Admin && !await ActiveModerator(me, ct)) throw Denied();
+        if (thread.Category == input.Category) return new();
+        thread.Category = input.Category;
+        if (moderating)
+            Notice(thread.AuthorId, "forum_moved", $"Your forum discussion was moved to {ForumCategories.Name(input.Category)}.", $"/forum/{id}");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        if (moderating) await changes.Changed(ChangeArea.Notifications, thread.AuthorId);
+        return new();
+    }
+
     public async Task<Ok> AddReply(Guid id, ForumReplyInput input, CancellationToken ct = default)
     {
         if (input.Id == Guid.Empty) throw new ApiException(400, "Refresh the discussion and try again.");
@@ -370,6 +390,9 @@ public sealed class ForumService(FeatureContext context, ProfileVisibility visib
     private async Task<ForumPost> VisibleReply(Guid threadId, Guid id, CancellationToken ct) =>
         await db.ForumPosts.SingleOrDefaultAsync(p => p.ThreadId == threadId && p.Id == id
             && visibility.ForumAuthors().Any(a => a.Id == p.AuthorId), ct) ?? throw Missing();
+
+    // Matches the moderator check for every other moderation action: appointed and still a verified vegan.
+    private async Task<bool> ActiveModerator(Account me, CancellationToken ct) => me.Moderator && await Verified(me.Id, ct);
 
     private Task<bool> Verified(Guid member, CancellationToken ct) =>
         db.Profiles.AnyAsync(p => p.Id == member && p.IsVegan == true && p.VeganVerified && !p.TestProfile, ct);

@@ -281,6 +281,46 @@ public class ForumTests(DatabaseFixture database)
     }
 
     [Fact]
+    public async Task Authors_admins_and_active_moderators_can_move_a_discussion_to_another_category()
+    {
+        var starter = await database.Member();
+        var other = await database.Member();
+        var admin = await database.Member(admin: true);
+        var moderator = await database.Member();
+        var lapsedModerator = await database.Member();
+        await using (var db = database.Db())
+        {
+            (await db.Accounts.FindAsync(moderator))!.Moderator = true;
+            (await db.Accounts.FindAsync(lapsedModerator))!.Moderator = true;
+            (await db.Profiles.FindAsync(lapsedModerator))!.VeganVerified = false;
+            await db.SaveChangesAsync();
+        }
+        var id = Guid.NewGuid();
+        await Call(starter, f => f.SaveTopic(id, new("Why vegan?", "Body", "", false), true));
+        async Task<string> Category() => (await Call(other, f => f.GetDiscussion(id, 1))).Topic.Category;
+        Assert.Equal(ForumCategories.Random, await Category());
+
+        await Fails(403, () => Call(other, f => f.MoveTopic(id, new(ForumCategories.Philosophy))));
+        await Fails(403, () => Call(lapsedModerator, f => f.MoveTopic(id, new(ForumCategories.Philosophy))));
+        await Fails(400, () => Call(admin, f => f.MoveTopic(id, new("nonsense"))));
+        await Fails(401, () => Call(null, f => f.MoveTopic(id, new(ForumCategories.Philosophy))));
+        await Fails(404, () => Call(admin, f => f.MoveTopic(Guid.NewGuid(), new(ForumCategories.Philosophy))));
+        Assert.Equal(ForumCategories.Random, await Category());
+
+        await Call(moderator, f => f.MoveTopic(id, new(ForumCategories.Philosophy)));
+        Assert.Equal(ForumCategories.Philosophy, await Category());
+        await Call(admin, f => f.MoveTopic(id, new(ForumCategories.Food)));
+        Assert.Equal(ForumCategories.Food, await Category());
+        await Call(starter, f => f.MoveTopic(id, new(ForumCategories.Activism)));
+        Assert.Equal(ForumCategories.Activism, await Category());
+        Assert.Contains(id, (await Call(other, f => f.ListTopics("", 1, ForumCategories.Activism))).Items.Select(t => t.Id));
+
+        await using var check = database.Db();
+        // The author hears about moves by others, not their own.
+        Assert.Equal(2, await check.Notifications.CountAsync(n => n.UserId == starter && n.Kind == "forum_moved"));
+    }
+
+    [Fact]
     public async Task Images_must_be_own_uploads_follow_post_visibility_and_are_deleted_with_the_post()
     {
         var starter = await database.Member();

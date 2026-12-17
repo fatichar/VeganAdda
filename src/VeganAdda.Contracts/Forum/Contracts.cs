@@ -14,6 +14,8 @@ public record ForumReadInput(Guid ReplyId);
 // Null images or category leave an edited discussion's own unchanged.
 public record ForumTopicInput(string Title, string? Body, string Tags, bool VerifiedOnly, bool Closed = false, string[]? Images = null,
     string? Category = null);
+/// <summary>Moves a discussion to another category; allowed for its author, administrators and moderators.</summary>
+public record ForumMoveInput(string Category);
 public record ForumReplyInput(Guid Id, string? Body, string[]? Images = null);
 /// <summary>1 votes up, -1 votes down and 0 clears the vote.</summary>
 public record ForumVoteInput(Guid? ReplyId, int Value);
@@ -38,6 +40,7 @@ public interface IForumApi
     Task<Ok> MarkForumRead(Guid id, ForumReadInput input);
     Task<Ok> SaveTopic(Guid id, ForumTopicInput input, bool create);
     Task<Ok> AddReply(Guid id, ForumReplyInput input);
+    Task<Ok> MoveForumTopic(Guid id, ForumMoveInput input);
     Task<Ok> RemoveForumPost(Guid id, Guid? replyId);
     Task<Ok> ReportForumPost(Guid id, ForumReportInput input);
     Task<ForumScore> VoteOnForumPost(Guid id, ForumVoteInput input);
