@@ -69,9 +69,22 @@
     {
         hidden = HiddenToday();
         if (hidden) return;
-        // The spotlight is extra: if it can't load, the page simply goes without it.
+        Platform.Changed += Changed;
+        await Load();
+    }
+
+    // The spotlight is extra: if it can't load, the page simply goes without it.
+    async Task Load()
+    {
         try { items = (await SpotlightApi.GetSpotlight()).Items; }
         catch (Exception ex) when (ex is ApiException or HttpRequestException) { items = []; }
+    }
+
+    // A block, profile edit or connection change reapplies visibility, as Discover's own list does.
+    void Changed()
+    {
+        if (hidden || (Platform.LastChange & (ChangeArea.Profiles | ChangeArea.Connections)) == 0) return;
+        _ = InvokeAsync(async () => { await Load(); StateHasChanged(); });
     }
 
     bool HiddenToday()
@@ -123,6 +136,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        Platform.Changed -= Changed;
         if (module == null) return;
         try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
     }
