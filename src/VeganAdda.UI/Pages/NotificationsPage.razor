@@ -26,7 +26,7 @@
                         aria-pressed="@(filter == option.Value ? "true" : "false")" disabled="@Busy"
                         @onclick="() => SetFilter(option.Value)">
                     @option.Label
-                    @if (option.Value == "unread")
+                    @if (option.Value == "unread" && items.Unread > 0)
                     {
                         <span>· @items.Unread</span>
                     }
