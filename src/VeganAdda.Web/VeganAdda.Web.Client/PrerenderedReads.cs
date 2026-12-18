@@ -90,6 +90,7 @@ public static class ReadRoutes
     public const string Profile = "profile";
     public const string Phone = "profile/phone";
     public const string Verification = "verification";
+    public const string Spotlight = "spotlight";
     public const string ProfileReminderBatches = "admin/profile-reminders";
     public static string ProfileReminderBatch(Guid id) => $"admin/profile-reminders/{id}";
     public static string Schedule(string country, string state, string city, int page)

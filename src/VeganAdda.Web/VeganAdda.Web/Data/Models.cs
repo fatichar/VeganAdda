@@ -246,6 +246,18 @@ public class Saved
     /// <summary>Type of saved item.</summary>
     public string Kind { get; set; } = "";
 }
+/// <summary>A one-tap birthday wish; at most one per sender, recipient and year.</summary>
+public class BirthdayWish
+{
+    /// <summary>Member who sent the wish.</summary>
+    public Guid SenderId { get; set; }
+    /// <summary>Member whose birthday it is.</summary>
+    public Guid RecipientId { get; set; }
+    /// <summary>Calendar year of the birthday.</summary>
+    public int Year { get; set; }
+    /// <summary>Time the wish was sent.</summary>
+    public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
+}
 /// <summary>An in-app notification for a member.</summary>
 public class Notification
 {
@@ -433,6 +445,7 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
     public DbSet<SanctionAppeal> SanctionAppeals => Set<SanctionAppeal>();
     public DbSet<SanctionNotice> SanctionNotices => Set<SanctionNotice>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<BirthdayWish> BirthdayWishes => Set<BirthdayWish>();
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<VerifiedProfilePhone> ProfilePhones => Set<VerifiedProfilePhone>();
     public DbSet<GatheringContact> EventContacts => Set<GatheringContact>();
@@ -486,6 +499,10 @@ public class CommunityDb(DbContextOptions<CommunityDb> options) : DbContext(opti
         b.Entity<Attendance>().HasOne<Gathering>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Saved>().HasKey(x => new { x.UserId, x.TargetId, x.Kind });
         b.Entity<Saved>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<BirthdayWish>().HasKey(x => new { x.SenderId, x.RecipientId, x.Year });
+        b.Entity<BirthdayWish>().HasIndex(x => new { x.RecipientId, x.Year });
+        b.Entity<BirthdayWish>().HasOne<Account>().WithMany().HasForeignKey(x => x.SenderId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<BirthdayWish>().HasOne<Account>().WithMany().HasForeignKey(x => x.RecipientId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Notification>().HasIndex(x => new { x.UserId, x.Created });
         b.Entity<Notification>().HasIndex(x => x.DeleteUndoUntil).HasFilter("\"DeleteUndoUntil\" IS NOT NULL");
         b.Entity<Notification>().HasOne<Account>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);

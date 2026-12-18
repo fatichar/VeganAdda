@@ -1,0 +1,129 @@
+@using Microsoft.JSInterop
+@inject ISpotlightApi SpotlightApi
+@inject IPlatform Platform
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if (!hidden && items.Count > 0)
+{
+    <section class="spotlight" aria-roledescription="carousel" aria-label="@Heading">
+        <header class="spotlight-header">
+            <h2><Icon Name="@(items.All(i => i.IsBirthday) ? "cake" : "auto_awesome")" />@Heading</h2>
+            <div class="spotlight-controls">
+                @if (items.Count > 1)
+                {
+                    <button type="button" class="icon-button secondary" aria-label="Previous" @onclick="() => Step(-1)"><Icon Name="chevron_left" /></button>
+                    <button type="button" class="icon-button secondary" aria-label="Next" @onclick="() => Step(1)"><Icon Name="chevron_right" /></button>
+                }
+                <button type="button" class="icon-button" aria-label="Hide for today" title="Hide for today" @onclick="Hide"><Icon Name="close" /></button>
+            </div>
+        </header>
+        <div class="spotlight-track @(items.Count > 1 ? "several" : "")" @ref="track" tabindex="0" aria-label="@($"{items.Count} {(items.Count == 1 ? "profile" : "profiles")}")">
+            @for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i]; var p = item.Person;
+                <article @key="p.Id" class="spotlight-slide @(item.IsBirthday ? "birthday" : "featured")" aria-roledescription="slide" aria-label="@($"{i + 1} of {items.Count}: {p.Name}")">
+                    <a class="spotlight-photo" href="@PublicLinks.Person(p.Id)" tabindex="-1" aria-hidden="true">
+                        <span class="spotlight-frame">
+                            @if (!string.IsNullOrWhiteSpace(p.Photo)) { <img src="@p.Photo" data-photo-x="@p.PhotoFocus?.X" data-photo-y="@p.PhotoFocus?.Y" alt="" /> }
+                            else { <span class="spotlight-initials">@Initials(p.Name)</span> }
+                        </span>
+                        <span class="spotlight-badge"><Icon Name="@(item.IsBirthday ? "cake" : "star")" /></span>
+                        @if (item.IsBirthday) { <span class="spotlight-confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span> }
+                    </a>
+                    <div class="spotlight-body">
+                        <p class="spotlight-message">@Message(item)</p>
+                        <h3><a href="@PublicLinks.Person(p.Id)">@p.Name@if (p.Age.HasValue) { <text>, @p.Age</text> }</a>@if (p.VeganVerified) { <span class="photo-verified" role="img" aria-label="Verified vegan"><Icon Name="check_circle" /></span> }</h3>
+                        <span class="location"><Icon Name="location_on" />@string.Join(", ", new[] { p.City, p.State }.Where(x => !string.IsNullOrWhiteSpace(x)))</span>
+                        <div class="spotlight-actions">
+                            @if (item.IsBirthday && p.Relationship != "self")
+                            {
+                                if (Viewer == null) { <a class="button small-button" href="/signin?returnUrl=%2F"><Icon Name="cake" />Sign in to wish</a> }
+                                else if (item.Wished) { <button type="button" class="small-button secondary" disabled><Icon Name="check" />Wish sent</button> }
+                                else { <button type="button" class="small-button" disabled="@(wishing == p.Id)" @onclick="() => Wish(item)"><Icon Name="cake" />@(wishing == p.Id ? "Sending…" : "Wish happy birthday")</button> }
+                            }
+                            <a class="button small-button secondary" href="@PublicLinks.Person(p.Id)">View profile</a>
+                        </div>
+                        @if (item.IsBirthday && p.Relationship == "self") { <small class="muted">Members can see it's your birthday today and send you wishes.</small> }
+                        @if (item.IsBirthday && Viewer != null && p.Relationship == "none" && !item.Wished) { <small class="muted">No connection needed. They'll be notified and can see your profile.</small> }
+                    </div>
+                </article>
+            }
+        </div>
+        @if (error != "") { <p class="error small" role="alert">@error</p> }
+    </section>
+}
+@code {
+    /// <summary>The signed-in member, or null for visitors.</summary>
+    [Parameter] public Guid? Viewer { get; set; }
+    const string HiddenKey = "veganadda-spotlight-hidden";
+    List<SpotlightProfile> items = [];
+    bool hidden; Guid? wishing; string error = "";
+    ElementReference track;
+    IJSObjectReference? module;
+    static string Today => DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+    string Heading => items.All(i => i.IsBirthday) ? (items.Count == 1 ? "Birthday today" : "Birthdays today")
+        : items.All(i => !i.IsBirthday) ? "Featured members" : "In the spotlight";
+
+    protected override async Task OnInitializedAsync()
+    {
+        hidden = HiddenToday();
+        if (hidden) return;
+        // The spotlight is extra: if it can't load, the page simply goes without it.
+        try { items = (await SpotlightApi.GetSpotlight()).Items; }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException) { items = []; }
+    }
+
+    bool HiddenToday()
+    {
+        if (!RendererInfo.IsInteractive) return Platform.RequestCookie(HiddenKey) == Today;
+        try { return JS is IJSInProcessRuntime js && js.Invoke<string?>("localStorage.getItem", HiddenKey) == Today; }
+        catch (JSException) { return false; }
+    }
+
+    string Message(SpotlightProfile item)
+    {
+        var first = item.Person.Name.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? item.Person.Name;
+        if (!item.IsBirthday) return "Featured member";
+        return item.Person.Relationship == "self" ? $"Happy birthday, {first}! 🎉" : $"It's {first}'s birthday today! 🎂";
+    }
+
+    static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => x[0]));
+
+    async Task Wish(SpotlightProfile item)
+    {
+        error = ""; wishing = item.Person.Id;
+        try
+        {
+            await SpotlightApi.WishBirthday(item.Person.Id);
+            var index = items.IndexOf(item);
+            if (index >= 0) items[index] = item with { Wished = true };
+        }
+        catch (ApiException ex) { error = ex.Message; }
+        catch (HttpRequestException) { error = "We couldn't send your wish. Check your connection and try again."; }
+        finally { wishing = null; }
+    }
+
+    async Task<IJSObjectReference?> Module()
+    {
+        try { return module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/VeganAdda.UI/spotlight.js"); }
+        catch (JSException) { return null; }
+    }
+
+    async Task Step(int direction)
+    {
+        if (await Module() is { } js) await js.InvokeVoidAsync("step", track, direction);
+    }
+
+    async Task Hide()
+    {
+        hidden = true;
+        if (await Module() is { } js) await js.InvokeVoidAsync("hide", HiddenKey, Today);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module == null) return;
+        try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
+    }
+}

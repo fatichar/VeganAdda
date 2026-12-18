@@ -14,6 +14,11 @@
         </section>
     }
     <h1 class="sr-only">Discover</h1>
+    @* Birthdays and featured members; shows only when there are any, on the default view, until hidden for the day. *@
+    @if (Loaded && (Session?.Id == null || Session.BasicProfileComplete) && !connectionsOnly && eventId == "")
+    {
+        <SpotlightCarousel Viewer="Session?.Id" />
+    }
     @if (Session?.Id != null)
     {
         <div class="discovery-views" role="group" aria-label="People to discover">

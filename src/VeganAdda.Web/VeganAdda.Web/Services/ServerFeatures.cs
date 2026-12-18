@@ -5,6 +5,7 @@ using VeganAdda.Web.Features.Events;
 using VeganAdda.Web.Features.Messaging;
 using VeganAdda.Web.Features.Profiles;
 using VeganAdda.Web.Features.Saved;
+using VeganAdda.Web.Features.Spotlight;
 using VeganAdda.Web.Features.Moderation;
 using VeganAdda.Web.Features.Stats;
 using VeganAdda.Web.Client;
@@ -13,7 +14,7 @@ namespace VeganAdda.Web.Services;
 
 // Each overlapping prerender operation has an independent DbContext. Typed results
 // need no serialization round-trip through the path-based compatibility adapter.
-public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads prerendered) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi, IForumApi
+public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads prerendered) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi, IForumApi, ISpotlightApi
 {
     public Task<Page<ForumTopic>> ListTopics(string tag, int page, string category = "", string sort = ForumSorts.Latest)
         => Read(ReadRoutes.ForumTopics(tag, page, category, sort), () => Call<Features.Forum.ForumService, Page<ForumTopic>>(s => s.ListTopics(tag, page, category, sort)));
@@ -89,4 +90,6 @@ public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads
     public Task<Person> GetPerson(string key) => Read(ReadRoutes.Person(key), () => Call<ProfilesService, Person>(service => service.GetPerson(key)));
     public Task<Page<Person>> SearchPeople(DiscoveryInput input) => Read(ReadRoutes.People(input), () => Call<DiscoveryService, Page<Person>>(service => service.SearchPeople(input)));
     public Task<Ok> SaveProfile(ProfileInput input) => Call<ProfilesService, Ok>(service => service.SaveProfile(input));
+    public Task<VeganAdda.Contracts.Spotlight> GetSpotlight() => Read(ReadRoutes.Spotlight, () => Call<SpotlightService, VeganAdda.Contracts.Spotlight>(service => service.GetSpotlight()));
+    public Task<Ok> WishBirthday(Guid personId) => Call<SpotlightService, Ok>(service => service.WishBirthday(personId));
 }
