@@ -91,5 +91,5 @@ public sealed class ServerFeatures(IServiceScopeFactory scopes, PrerenderedReads
     public Task<Page<Person>> SearchPeople(DiscoveryInput input) => Read(ReadRoutes.People(input), () => Call<DiscoveryService, Page<Person>>(service => service.SearchPeople(input)));
     public Task<Ok> SaveProfile(ProfileInput input) => Call<ProfilesService, Ok>(service => service.SaveProfile(input));
     public Task<VeganAdda.Contracts.Spotlight> GetSpotlight() => Read(ReadRoutes.Spotlight, () => Call<SpotlightService, VeganAdda.Contracts.Spotlight>(service => service.GetSpotlight()));
-    public Task<Ok> WishBirthday(Guid personId) => Call<SpotlightService, Ok>(service => service.WishBirthday(personId));
+    public Task<Ok> WishBirthday(Guid personId, BirthdayWishInput input) => Call<SpotlightService, Ok>(service => service.WishBirthday(personId, input));
 }

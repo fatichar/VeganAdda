@@ -246,15 +246,17 @@ public class Saved
     /// <summary>Type of saved item.</summary>
     public string Kind { get; set; } = "";
 }
-/// <summary>A one-tap birthday wish; at most one per sender, recipient and year.</summary>
+/// <summary>A birthday greeting; at most one per sender, recipient and birthday year.</summary>
 public class BirthdayWish
 {
     /// <summary>Member who sent the wish.</summary>
     public Guid SenderId { get; set; }
     /// <summary>Member whose birthday it is.</summary>
     public Guid RecipientId { get; set; }
-    /// <summary>Calendar year of the birthday.</summary>
+    /// <summary>Year of the birthday in the recipient's local calendar.</summary>
     public int Year { get; set; }
+    /// <summary>Id of the chosen greeting; see BirthdayGreetings.</summary>
+    public string Greeting { get; set; } = "";
     /// <summary>Time the wish was sent.</summary>
     public DateTimeOffset Created { get; set; } = DateTimeOffset.UtcNow;
 }

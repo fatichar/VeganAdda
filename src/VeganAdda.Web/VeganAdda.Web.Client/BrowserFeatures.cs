@@ -66,7 +66,7 @@ public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISave
     public Task<Person> GetPerson(string key) => transport.Get<Person>(ReadRoutes.Person(key));
     public Task<Ok> SaveProfile(ProfileInput input) => transport.Send<Ok>("profile", input);
     public Task<Spotlight> GetSpotlight() => transport.Get<Spotlight>(ReadRoutes.Spotlight);
-    public Task<Ok> WishBirthday(Guid personId) => transport.Send<Ok>($"spotlight/{personId}/wish", new { });
+    public Task<Ok> WishBirthday(Guid personId, BirthdayWishInput input) => transport.Send<Ok>($"spotlight/{personId}/wish", input);
     public Task<Page<Person>> SearchPeople(DiscoveryInput input) => ReadRoutes.People(input) is { } path
         ? transport.Get<Page<Person>>(path)
         : transport.Send<Page<Person>>("people/search", input);

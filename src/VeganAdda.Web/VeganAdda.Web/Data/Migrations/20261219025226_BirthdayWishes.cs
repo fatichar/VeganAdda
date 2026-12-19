@@ -18,6 +18,7 @@ namespace VeganAdda.Web.Data.Migrations
                     SenderId = table.Column<Guid>(type: "uuid", nullable: false),
                     RecipientId = table.Column<Guid>(type: "uuid", nullable: false),
                     Year = table.Column<int>(type: "integer", nullable: false),
+                    Greeting = table.Column<string>(type: "character varying(600)", maxLength: 600, nullable: false),
                     Created = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>

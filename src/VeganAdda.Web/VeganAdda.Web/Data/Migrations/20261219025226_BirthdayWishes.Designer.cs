@@ -12,7 +12,7 @@ using VeganAdda.Web.Data;
 namespace VeganAdda.Web.Data.Migrations
 {
     [DbContext(typeof(CommunityDb))]
-    [Migration("20261218194226_BirthdayWishes")]
+    [Migration("20261219025226_BirthdayWishes")]
     partial class BirthdayWishes
     {
         /// <inheritdoc />
@@ -130,6 +130,11 @@ namespace VeganAdda.Web.Data.Migrations
 
                     b.Property<DateTimeOffset>("Created")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Greeting")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
 
                     b.HasKey("SenderId", "RecipientId", "Year");
 

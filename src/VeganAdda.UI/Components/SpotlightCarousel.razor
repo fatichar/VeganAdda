@@ -40,12 +40,23 @@
                             {
                                 if (Viewer == null) { <a class="button small-button" href="/signin?returnUrl=%2F"><Icon Name="cake" />Sign in to wish</a> }
                                 else if (item.Wished) { <button type="button" class="small-button secondary" disabled><Icon Name="check" />Wish sent</button> }
-                                else { <button type="button" class="small-button" disabled="@(wishing == p.Id)" @onclick="() => Wish(item)"><Icon Name="cake" />@(wishing == p.Id ? "Sending…" : "Wish happy birthday")</button> }
+                                else if (choosing != p.Id) { <button type="button" class="small-button" aria-expanded="false" @onclick="() => Choose(p.Id)"><Icon Name="cake" />Wish happy birthday</button> }
                             }
-                            <a class="button small-button secondary" href="@PublicLinks.Person(p.Id)">View profile</a>
+                            @if (choosing != p.Id) { <a class="button small-button secondary" href="@PublicLinks.Person(p.Id)">View profile</a> }
                         </div>
+                        @if (choosing == p.Id && !item.Wished)
+                        {
+                            <div class="spotlight-greetings" role="group" aria-label="@($"Choose a greeting for {p.Name}")">
+                                @foreach (var greeting in BirthdayGreetings.All)
+                                {
+                                    <button type="button" class="spotlight-greeting" disabled="@(wishing == p.Id)" @onclick="() => Wish(item, greeting)">@greeting.Text</button>
+                                }
+                                <button type="button" class="text-button" disabled="@(wishing == p.Id)" @onclick="() => choosing = null">Cancel</button>
+                            </div>
+                        }
+                        else if (item.Wish is { } sent && BirthdayGreetings.Find(sent) is { } chosen) { <small class="muted">You wished: “@chosen.Text”</small> }
                         @if (item.IsBirthday && p.Relationship == "self") { <small class="muted">Members can see it's your birthday today and send you wishes.</small> }
-                        @if (item.IsBirthday && Viewer != null && p.Relationship == "none" && !item.Wished) { <small class="muted">No connection needed. They'll be notified and can see your profile.</small> }
+                        @if (item.IsBirthday && Viewer != null && p.Relationship == "none" && !item.Wished && choosing != p.Id) { <small class="muted">No connection needed. They'll be notified and can see your profile.</small> }
                     </div>
                 </article>
             }
@@ -58,7 +69,7 @@
     [Parameter] public Guid? Viewer { get; set; }
     const string HiddenKey = "veganadda-spotlight-hidden";
     List<SpotlightProfile> items = [];
-    bool hidden; Guid? wishing; string error = "";
+    bool hidden; Guid? wishing, choosing; string error = "";
     ElementReference track;
     IJSObjectReference? module;
     static string Today => DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
@@ -103,14 +114,17 @@
 
     static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => x[0]));
 
-    async Task Wish(SpotlightProfile item)
+    void Choose(Guid id) { error = ""; choosing = id; }
+
+    async Task Wish(SpotlightProfile item, BirthdayGreeting greeting)
     {
         error = ""; wishing = item.Person.Id;
         try
         {
-            await SpotlightApi.WishBirthday(item.Person.Id);
-            var index = items.IndexOf(item);
-            if (index >= 0) items[index] = item with { Wished = true };
+            await SpotlightApi.WishBirthday(item.Person.Id, new(greeting.Id));
+            var index = items.FindIndex(i => i.Person.Id == item.Person.Id);
+            if (index >= 0) items[index] = items[index] with { Wish = greeting.Id };
+            choosing = null;
         }
         catch (ApiException ex) { error = ex.Message; }
         catch (HttpRequestException) { error = "We couldn't send your wish. Check your connection and try again."; }

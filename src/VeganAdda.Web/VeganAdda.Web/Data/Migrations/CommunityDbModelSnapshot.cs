@@ -128,6 +128,11 @@ namespace VeganAdda.Web.Data.Migrations
                     b.Property<DateTimeOffset>("Created")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Greeting")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
+
                     b.HasKey("SenderId", "RecipientId", "Year");
 
                     b.HasIndex("RecipientId", "Year");

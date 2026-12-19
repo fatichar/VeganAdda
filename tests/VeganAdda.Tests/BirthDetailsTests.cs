@@ -59,7 +59,8 @@ public class BirthDetailsTests(DatabaseFixture f)
     public async Task Optional_day_can_be_added_and_removed_and_enables_birthday_highlight()
     {
         var id = await f.Member(); var input = Assert.IsType<ProfileInput>(await f.Call(id, "profile"));
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // Birthdays follow the member's local calendar (Pune), which can be a day ahead of UTC.
+        var today = VeganAdda.Web.Features.Shared.TimeZoneCatalog.MemberToday(input.Country, input.State, input.City, DateTimeOffset.UtcNow);
         input.BirthYear = today.Year - 28; input.BirthMonth = today.Month; input.BirthDay = today.Day;
         await f.Call(id, "profile", input, "POST");
         var saved = Assert.IsType<ProfileInput>(await f.Call(id, "profile"));

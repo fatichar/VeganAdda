@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using VeganAdda.Web.Features.Events;
+using VeganAdda.Web.Features.Shared;
 using VeganAdda.Contracts;
 using VeganAdda.Web.Data;
 using VeganAdda.Web.Services;
@@ -343,9 +344,9 @@ public class EventListingTests(DatabaseFixture f)
     [Fact]
     public void Venue_time_zones_are_inferred_from_the_selected_city()
     {
-        Assert.Equal("Asia/Kolkata", EventTimeZoneCatalog.Resolve("India", "Maharashtra", "Pune"));
-        Assert.Equal("America/Los_Angeles", EventTimeZoneCatalog.Resolve("United States", "California", "Los Angeles"));
-        Assert.Equal(400, Assert.Throws<ApiException>(() => EventTimeZoneCatalog.Resolve("India", "Maharashtra", "Unknown town")).Status);
+        Assert.Equal("Asia/Kolkata", TimeZoneCatalog.Resolve("India", "Maharashtra", "Pune"));
+        Assert.Equal("America/Los_Angeles", TimeZoneCatalog.Resolve("United States", "California", "Los Angeles"));
+        Assert.Equal(400, Assert.Throws<ApiException>(() => TimeZoneCatalog.Resolve("India", "Maharashtra", "Unknown town")).Status);
     }
 
     [Fact]
