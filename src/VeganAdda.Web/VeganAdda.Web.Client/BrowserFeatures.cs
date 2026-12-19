@@ -2,7 +2,7 @@ using VeganAdda.Contracts;
 
 namespace VeganAdda.Web.Client;
 
-public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi, IForumApi
+public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISavedApi, IProfilesApi, IVerificationApi, IModerationApi, IStatsApi, IEventsApi, IProfilePhoneApi, IForumApi, ISpotlightApi
 {
     public Task<Page<ForumTopic>> ListTopics(string tag, int page, string category = "", string sort = ForumSorts.Latest)
         => transport.Get<Page<ForumTopic>>(ReadRoutes.ForumTopics(tag, page, category, sort));
@@ -65,6 +65,8 @@ public sealed class BrowserFeatures(BrowserApi transport) : IMessagingApi, ISave
     public Task<Person> GetPerson(Guid id) => transport.Get<Person>(ReadRoutes.Person(id));
     public Task<Person> GetPerson(string key) => transport.Get<Person>(ReadRoutes.Person(key));
     public Task<Ok> SaveProfile(ProfileInput input) => transport.Send<Ok>("profile", input);
+    public Task<Spotlight> GetSpotlight() => transport.Get<Spotlight>(ReadRoutes.Spotlight);
+    public Task<Ok> WishBirthday(Guid personId, BirthdayWishInput input) => transport.Send<Ok>($"spotlight/{personId}/wish", input);
     public Task<Page<Person>> SearchPeople(DiscoveryInput input) => ReadRoutes.People(input) is { } path
         ? transport.Get<Page<Person>>(path)
         : transport.Send<Page<Person>>("people/search", input);

@@ -94,7 +94,7 @@
                         </label>
                         <a class="notification-content" href="@n.Url" @onclick="() => Open(n)" @onclick:preventDefault>
                             <span class="notice-symbol">
-                                <Icon Name="@(n.Kind switch { "admin-appointed" => "admin_panel_settings", "admin-revoked" => "person_off", "declined" => "person_remove", ReportNotification.Kind => "shield", _ => "person_add" })" />
+                                <Icon Name="@(n.Kind switch { "admin-appointed" => "admin_panel_settings", "admin-revoked" => "person_off", "declined" => "person_remove", "birthday-wish" => "cake", ReportNotification.Kind => "shield", _ => "person_add" })" />
                             </span>
                             <div><strong>@n.Text</strong><small>@Date(n.Created)</small></div>
                             <Icon Name="arrow_forward" />

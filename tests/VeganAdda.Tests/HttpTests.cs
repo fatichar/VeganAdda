@@ -499,6 +499,8 @@ public class HttpTests : IDisposable
         {
             var profile = await db.Profiles.SingleAsync(p => p.Id == other);
             profile.City = city; profile.Name = name;
+            // Not a birthday, so only the people search (not the spotlight) can put the name in the page.
+            profile.HasExactBirthDate = false;
             await db.SaveChangesAsync();
         }
         static string Cookie(object value) => Uri.EscapeDataString(System.Text.Json.JsonSerializer.Serialize(value));

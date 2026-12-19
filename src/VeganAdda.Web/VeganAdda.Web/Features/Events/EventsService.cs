@@ -384,7 +384,7 @@ public sealed class EventsService(FeatureContext context, EventProjection projec
     {
         if (localStart == null) throw new ApiException(400, "Enter the start date and time.");
         if (localEnd.HasValue && localEnd <= localStart) throw new ApiException(400, "End date and time must be after the start.");
-        var zoneId = EventTimeZoneCatalog.Resolve(country, state, city);
+        var zoneId = TimeZoneCatalog.Resolve(country, state, city);
         var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
         try
         {

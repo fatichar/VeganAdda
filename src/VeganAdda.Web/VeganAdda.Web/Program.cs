@@ -76,6 +76,7 @@ builder.Services.AddScoped<IProfilePhoneApi>(s => s.GetRequiredService<ServerFea
 builder.Services.AddScoped<IModerationApi>(s => s.GetRequiredService<ServerFeatures>());
 builder.Services.AddScoped<IStatsApi>(s => s.GetRequiredService<ServerFeatures>());
 builder.Services.AddScoped<IForumApi>(s => s.GetRequiredService<ServerFeatures>());
+builder.Services.AddScoped<ISpotlightApi>(s => s.GetRequiredService<ServerFeatures>());
 builder.Services.AddScoped<IProfilesApi>(s => s.GetRequiredService<ServerFeatures>()); builder.Services.AddScoped<IPlatform, ServerPlatform>();
 builder.Services.AddScoped<IChangeBus, ChangeBus>();
 builder.Services.AddSingleton<FirebaseIdentityVerifier>();

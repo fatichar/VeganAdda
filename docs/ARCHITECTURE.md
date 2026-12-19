@@ -101,6 +101,28 @@ approved declared vegans, enables feature consent and removes legacy inherited t
 Deploy the application and migration together. Its rollback cannot reconstruct
 legacy trust or earlier consent choices.
 
+## Spotlight
+
+Discover shows a carousel only when someone is in the spotlight: members whose exact
+birth day is today and public profiles an
+administrator featured. Birthdays come first; at most 12 profiles. A birthday follows the
+member's local calendar: `TimeZoneCatalog.ForMember` uses their city's zone from the pinned
+location catalog, else their country's when it has one zone, else UTC. The query narrows to
+the three UTC days around now and each member's zone decides; the profile badge uses the
+same local date. Age stays on the UTC basis of discovery's age filters. It uses
+`ProfileVisibility` and `PeopleProjection`, so blocks, test-profile isolation and the
+visitor teaser apply. It is hidden in My connections and event views, and a viewer can
+hide it for the rest of the day (cookie for prerender, localStorage in the browser).
+Members without a birth day are never spotlighted for a birthday.
+
+A signed-in member can send a birthday wish without a connection by choosing one of the
+fixed `BirthdayGreetings`. There is no free text. A wish is stored once per sender,
+recipient and local birthday year in `BirthdayWishes` (with the greeting id), and creates
+an in-app notice quoting the greeting and linking to the sender's profile, so the recipient
+can connect back. Wishes cascade with either account and expire after the following year.
+`SpotlightReasons` is the extension point for other reasons, such as a paid promotion
+with an end date.
+
 ## Feature ownership
 
 | Feature | Responsibility and permitted collaboration |
@@ -117,6 +139,7 @@ legacy trust or earlier consent choices.
 | Notifications | Notices and unread projections |
 | Stats | Admin-only aggregate metrics (DAU/WAU/MAU, trends, funnel, retention); reads existing tables plus `AccountActivity`/`ActivityCounters`; no member identity in results |
 | Saved | Paged saved profiles/events; uses their visibility/projection policies |
+| Spotlight | Birthday and admin-featured profile carousel, one-tap birthday wishes; uses profile visibility/projection |
 | Shared | Request context, common guards/validation, transaction locks, endpoint support |
 
 Shared infrastructure must not depend on concrete features. Foundational features

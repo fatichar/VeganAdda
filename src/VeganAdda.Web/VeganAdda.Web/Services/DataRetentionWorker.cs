@@ -22,6 +22,8 @@ public sealed class DataRetentionWorker(IServiceScopeFactory scopes, ILogger<Dat
                 var cutoff = now.AddDays(-30);
                 await db.ProfileReminderBatches.Where(batch => batch.Completed < cutoff).ExecuteDeleteAsync(stoppingToken);
                 await db.Notifications.Where(notice => notice.DeleteUndoUntil <= now).ExecuteDeleteAsync(stoppingToken);
+                // Wishes only prevent repeats within a birthday year.
+                await db.BirthdayWishes.Where(wish => wish.Year < now.Year - 1).ExecuteDeleteAsync(stoppingToken);
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {

@@ -16,6 +16,7 @@ using VeganAdda.Web.Features.Saved;
 using VeganAdda.Web.Features.Stats;
 using VeganAdda.Web.Features.Forum;
 using VeganAdda.Web.Features.Search;
+using VeganAdda.Web.Features.Spotlight;
 using VeganAdda.Web.Observability;
 
 namespace VeganAdda.Web.Features;
@@ -36,6 +37,7 @@ public static class FeatureRegistration
         NotificationsEndpoints.Map(api);
         ReferralsEndpoints.Map(api);
         SavedEndpoints.Map(api);
+        SpotlightEndpoints.Map(api);
         StatsEndpoints.Map(api);
         ForumEndpoints.Map(api);
         SitemapEndpoints.Map(app);
@@ -60,6 +62,7 @@ public static class FeatureRegistration
         services.AddScoped<EventProjection>();
         services.AddScoped<SessionService>();
         services.AddScoped<SavedService>();
+        services.AddScoped<SpotlightService>();
         services.AddScoped<ProfilesService>();
         services.AddScoped<DiscoveryService>();
         services.AddScoped<ConnectionsService>();

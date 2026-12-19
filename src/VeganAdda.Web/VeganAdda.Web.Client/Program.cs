@@ -19,6 +19,7 @@ builder.Services.AddScoped<IModerationApi>(s => s.GetRequiredService<BrowserFeat
 builder.Services.AddScoped<IStatsApi>(s => s.GetRequiredService<BrowserFeatures>());
 builder.Services.AddScoped<IForumApi>(s => s.GetRequiredService<BrowserFeatures>());
 builder.Services.AddScoped<IProfilesApi>(s => s.GetRequiredService<BrowserFeatures>());
+builder.Services.AddScoped<ISpotlightApi>(s => s.GetRequiredService<BrowserFeatures>());
 builder.Services.AddScoped<ICommunityApi>(s => s.GetRequiredService<BrowserApi>());
 builder.Services.AddScoped<IPlatform, BrowserPlatform>();
 
