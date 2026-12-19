@@ -108,8 +108,8 @@ birth day is today and public profiles an
 administrator featured. Birthdays come first; at most 12 profiles. A birthday follows the
 member's local calendar: `TimeZoneCatalog.ForMember` uses their city's zone from the pinned
 location catalog, else their country's when it has one zone, else UTC. The query narrows to
-the three UTC days around now and each member's zone decides; the profile badge and age use
-the same local date. It uses
+the three UTC days around now and each member's zone decides; the profile badge uses the
+same local date. Age stays on the UTC basis of discovery's age filters. It uses
 `ProfileVisibility` and `PeopleProjection`, so blocks, test-profile isolation and the
 visitor teaser apply. It is hidden in My connections and event views, and a viewer can
 hide it for the rest of the day (cookie for prerender, localStorage in the browser).

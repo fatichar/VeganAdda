@@ -51,7 +51,8 @@ public sealed class PeopleProjection(FeatureContext context) : FeatureService(co
         var now = DateTimeOffset.UtcNow;
         return profiles.Select(p =>
         {
-            // Age and birthday follow the member's own calendar, so both change at their local midnight.
+            // The birthday follows the member's own calendar. Age stays on the UTC basis that
+            // discovery's age filters use, so a card never falls outside the requested range.
             var today = LocalToday(p, now);
             relationships.TryGetValue(p.Id, out var relation);
             var state = relation?.State == "accepted" ? "connected" : relation?.State == "pending" ? (relation.RequestedBy == Viewer ? "sent" : "received") : "none";
@@ -60,7 +61,7 @@ public sealed class PeopleProjection(FeatureContext context) : FeatureService(co
             return new Person(p.Id, member ? p.Name : FirstName(p.Name), p.City, member ? p.Bio : "", member ? p.Photo : PreviewUrl(p.Photo), p.Interests,
                 p.LookingFor.Where(x => x != "Dating" || dating).ToArray(), Viewer.HasValue ? p.Instagram : null, Viewer.HasValue ? p.LinkedIn : null, Viewer.HasValue ? p.Website : null,
                 p.Featured && p.Public && p.FeatureConsent, saved.Contains(p.Id), p.Id == Viewer ? "self" : state,
-                demos[p.Id], p.Country, p.State, p.IsVegan, p.IsVegan == true && p.VeganVerified, Age(p.BirthDate, today), BirthdayToday(p.BirthDate, p.HasExactBirthDate, today), member ? p.Profession : "", GetPhotoFocus(p), member ? p.Gender : "");
+                demos[p.Id], p.Country, p.State, p.IsVegan, p.IsVegan == true && p.VeganVerified, Age(p.BirthDate), BirthdayToday(p.BirthDate, p.HasExactBirthDate, today), member ? p.Profession : "", GetPhotoFocus(p), member ? p.Gender : "");
         }).ToList();
     }
 }

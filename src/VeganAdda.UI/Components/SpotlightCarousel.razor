@@ -40,28 +40,35 @@
                             {
                                 if (Viewer == null) { <a class="button small-button" href="/signin?returnUrl=%2F"><Icon Name="cake" />Sign in to wish</a> }
                                 else if (item.Wished) { <button type="button" class="small-button secondary" disabled><Icon Name="check" />Wish sent</button> }
-                                else if (choosing != p.Id) { <button type="button" class="small-button" aria-expanded="false" @onclick="() => Choose(p.Id)"><Icon Name="cake" />Wish happy birthday</button> }
+                                else { <button type="button" class="small-button" aria-haspopup="dialog" aria-expanded="@((choosing == p.Id).ToString().ToLowerInvariant())" @onclick="() => Choose(p.Id)"><Icon Name="cake" />Wish happy birthday</button> }
                             }
-                            @if (choosing != p.Id) { <a class="button small-button secondary" href="@PublicLinks.Person(p.Id)">View profile</a> }
+                            <a class="button small-button secondary" href="@PublicLinks.Person(p.Id)">View profile</a>
                         </div>
-                        @if (choosing == p.Id && !item.Wished)
-                        {
-                            <div class="spotlight-greetings" role="group" aria-label="@($"Choose a greeting for {p.Name}")">
-                                @foreach (var greeting in BirthdayGreetings.All)
-                                {
-                                    <button type="button" class="spotlight-greeting" disabled="@(wishing == p.Id)" @onclick="() => Wish(item, greeting)">@greeting.Text</button>
-                                }
-                                <button type="button" class="text-button" disabled="@(wishing == p.Id)" @onclick="() => choosing = null">Cancel</button>
-                            </div>
-                        }
-                        else if (item.Wish is { } sent && BirthdayGreetings.Find(sent) is { } chosen) { <small class="muted">You wished: “@chosen.Text”</small> }
+                        @if (item.Wish is { } sent && BirthdayGreetings.Find(sent) is { } chosen) { <small class="muted">You wished: “@chosen.Text”</small> }
                         @if (item.IsBirthday && p.Relationship == "self") { <small class="muted">Members can see it's your birthday today and send you wishes.</small> }
-                        @if (item.IsBirthday && Viewer != null && p.Relationship == "none" && !item.Wished && choosing != p.Id) { <small class="muted">No connection needed. They'll be notified and can see your profile.</small> }
+                        @if (item.IsBirthday && Viewer != null && p.Relationship == "none" && !item.Wished) { <small class="muted">No connection needed. They'll be notified and can see your profile.</small> }
                     </div>
                 </article>
             }
         </div>
         @if (error != "") { <p class="error small" role="alert">@error</p> }
+        @if (items.FirstOrDefault(i => i.Person.Id == choosing) is { } target)
+        {
+            <div class="spotlight-flyout" role="dialog" aria-modal="false" aria-labelledby="spotlight-flyout-title" @onkeydown="FlyoutKey">
+                <div class="spotlight-flyout-header">
+                    <strong id="spotlight-flyout-title">Wish @FirstName(target.Person.Name) a happy birthday</strong>
+                    <button type="button" class="icon-button" aria-label="Close" @onclick="CloseFlyout"><Icon Name="close" /></button>
+                </div>
+                <div class="spotlight-greetings">
+                    @for (var g = 0; g < BirthdayGreetings.All.Count; g++)
+                    {
+                        var greeting = BirthdayGreetings.All[g];
+                        if (g == 0) { <button @ref="firstGreeting" type="button" class="spotlight-greeting" disabled="@(wishing != null)" @onclick="() => Wish(target, greeting)">@greeting.Text</button> }
+                        else { <button type="button" class="spotlight-greeting" disabled="@(wishing != null)" @onclick="() => Wish(target, greeting)">@greeting.Text</button> }
+                    }
+                </div>
+            </div>
+        }
     </section>
 }
 @code {
@@ -114,7 +121,35 @@
 
     static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => x[0]));
 
-    void Choose(Guid id) { error = ""; choosing = id; }
+    ElementReference firstGreeting; bool focusFlyout;
+    void Choose(Guid id) { error = ""; choosing = id; focusFlyout = true; }
+    void CloseFlyout() { if (wishing == null) choosing = null; }
+    void FlyoutKey(KeyboardEventArgs e) { if (e.Key == "Escape") CloseFlyout(); }
+    static string FirstName(string name) => name.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? name;
+
+    // A press anywhere outside the open flyout closes it (a document listener, as the app's other menus use).
+    DotNetObjectReference<SpotlightCarousel>? self; bool outsideAttached;
+    [JSInvokable] public Task CloseFlyoutFromOutside() => InvokeAsync(() => { CloseFlyout(); StateHasChanged(); });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (choosing != null && !outsideAttached && await Module() is { } js)
+        {
+            outsideAttached = true;
+            try { await js.InvokeVoidAsync("attachOutside", self ??= DotNetObjectReference.Create(this)); } catch (JSException) { }
+        }
+        else if (choosing == null && outsideAttached) await DetachOutside();
+        if (!focusFlyout || choosing == null) return;
+        focusFlyout = false;
+        try { await firstGreeting.FocusAsync(); } catch (Exception ex) when (ex is JSException or InvalidOperationException) { }
+    }
+
+    async Task DetachOutside()
+    {
+        outsideAttached = false;
+        if (module == null) return;
+        try { await module.InvokeVoidAsync("detachOutside"); } catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
+    }
 
     async Task Wish(SpotlightProfile item, BirthdayGreeting greeting)
     {
@@ -151,6 +186,8 @@
     public async ValueTask DisposeAsync()
     {
         Platform.Changed -= Changed;
+        if (outsideAttached) await DetachOutside();
+        self?.Dispose();
         if (module == null) return;
         try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
     }

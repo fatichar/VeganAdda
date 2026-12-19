@@ -66,7 +66,10 @@ public class BirthDetailsTests(DatabaseFixture f)
         var saved = Assert.IsType<ProfileInput>(await f.Call(id, "profile"));
         Assert.Equal(today.Day, saved.BirthDay);
         var person = Assert.IsType<Person>(await f.Call(id, "people/" + id));
-        Assert.True(person.IsBirthday); Assert.Equal(28, person.Age);
+        Assert.True(person.IsBirthday);
+        // Age uses the same UTC date as discovery's age filters.
+        var utcToday = DateOnly.FromDateTime(DateTime.UtcNow);
+        Assert.Equal(VeganAdda.Web.Features.Profiles.BirthDetails.Age(new DateOnly(today.Year - 28, today.Month, today.Day), utcToday), person.Age);
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(person, Wire.Json));
         foreach (var field in new[] { "birthDate", "birthYear", "birthMonth", "birthDay", "hasExactBirthDate" })
             Assert.False(json.RootElement.TryGetProperty(field, out _));
@@ -77,7 +80,7 @@ public class BirthDetailsTests(DatabaseFixture f)
         Assert.Null(saved.BirthDay);
         person = Assert.IsType<Person>(await f.Call(id, "people/" + id));
         Assert.False(person.IsBirthday);
-        Assert.Equal(today.Day == DateTime.DaysInMonth(today.Year - 28, today.Month) ? 28 : 27, person.Age);
+        Assert.Equal(VeganAdda.Web.Features.Profiles.BirthDetails.Age(new DateOnly(today.Year - 28, today.Month, DateTime.DaysInMonth(today.Year - 28, today.Month)), utcToday), person.Age);
     }
 
     [Fact]
