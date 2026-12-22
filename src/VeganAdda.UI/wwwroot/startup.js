@@ -3,7 +3,10 @@
 // 100 ms apart, and never gives up on a download that stalls, so one dropped
 // connection used to leave the page stuck until the member reloaded, sometimes
 // several times. Here each file gets longer pauses between attempts and a stalled
-// download is abandoned and tried again. A page left over from an earlier release
+// download is abandoned and tried again. A download counts as stalled only when no
+// start-up file has received a byte for a while: a slow connection that is still
+// delivering is waited for, because abandoning a large file restarts it from zero.
+// A page left over from an earlier release
 // asks for files that no longer exist, and only a fresh page knows the new names,
 // so it reloads itself. Until the app responds, the server-rendered page shows under
 // a clear guard with a progress bar: taps are caught and answered with "Starting…".
@@ -14,8 +17,11 @@
 // involved and how long each step took, never the page or the member.
 (() => {
     const retryDelays = [1000, 3000, 6000];
-    // Long enough for the largest file on a slow 3G connection.
-    const stallMs = 30000;
+    // A download is abandoned when no start-up file has received a byte for this long.
+    // Progress on any file counts, because files share one connection and a slow link
+    // can leave some of them waiting their turn while others arrive.
+    const idleMs = 10000;
+    const watchMs = 1000;
     // The guard becomes the full loading screen after this long (app.css does the same without this script).
     const fullMs = 3000;
     const slowMs = 8000;
@@ -150,33 +156,91 @@
 
     const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
 
+    // Downloads in progress, and when any of them last received data.
+    const active = new Set();
+    let lastProgress = 0;
+    let watcher = 0;
+    function watchStalls() {
+        const current = now();
+        for (const item of active)
+            if (current - Math.max(lastProgress, item.startedAt) >= idleMs) item.controller.abort();
+    }
+    function track(controller) {
+        const item = { controller, startedAt: now() };
+        active.add(item);
+        if (!watcher) watcher = window.setInterval(watchStalls, watchMs);
+        return () => {
+            active.delete(item);
+            if (!active.size && watcher) { window.clearInterval(watcher); watcher = 0; }
+        };
+    }
+
+    // Reads the body chunk by chunk, so each chunk counts as progress.
+    async function readBody(response) {
+        const reader = response.body?.getReader?.();
+        if (!reader) return response.arrayBuffer();
+        const chunks = [];
+        let size = 0;
+        for (; ;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            size += value.byteLength;
+            lastProgress = now();
+        }
+        const body = new Uint8Array(size);
+        let offset = 0;
+        for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+        return body.buffer;
+    }
+
+    // A fetch given an integrity value holds back the whole body until it has checked it,
+    // which would hide progress, so the check happens here when the browser can hash.
+    const checksHere = () => !!window.crypto?.subtle && typeof window.btoa === 'function';
+    const algorithms = { sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512' };
+    async function intact(body, integrity) {
+        const expected = String(integrity || '').trim().split(/\s+/)
+            .map(token => { const dash = token.indexOf('-'); return [algorithms[token.slice(0, dash)], token.slice(dash + 1).split('?')[0]]; })
+            .filter(([algorithm]) => algorithm);
+        if (!expected.length) return true;
+        for (const [algorithm, hash] of expected) {
+            const digest = new Uint8Array(await window.crypto.subtle.digest(algorithm, body));
+            if (window.btoa(String.fromCharCode(...digest)) === hash) return true;
+        }
+        return false;
+    }
+
     // Optional files (debugging symbols) get one bounded attempt; the app starts without them.
     async function download(url, integrity, required = true) {
         for (let attempt = 0; ; attempt++) {
             const controller = new AbortController();
-            const timer = window.setTimeout(() => controller.abort(), stallMs);
+            const untrack = track(controller);
+            const checkHere = !!integrity && checksHere();
             try {
                 const response = await window.fetch(url, {
                     // A retry skips the HTTP cache in case it holds a damaged copy.
                     cache: attempt === 0 ? 'default' : 'reload',
-                    integrity: integrity || undefined,
+                    integrity: checkHere ? undefined : integrity || undefined,
                     signal: controller.signal
                 });
+                lastProgress = now();
                 if (response.status === 404) {
                     // This page belongs to an earlier release; retrying cannot help.
                     if (required) fail('missing', fileName(url));
                     return response;
                 }
                 if (response.ok) {
-                    // Read the whole file while the stall timer runs, then hand the runtime a complete copy.
-                    const body = await response.arrayBuffer();
-                    if (required) marks.downloads = Math.round(now());
-                    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+                    // Read the whole file while stalls are watched, then hand the runtime a complete copy.
+                    const body = await readBody(response);
+                    if (!checkHere || await intact(body, integrity)) {
+                        if (required) marks.downloads = Math.round(now());
+                        return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+                    }
                 }
             } catch {
                 // A dropped connection, a stalled download or a damaged copy: try again.
             } finally {
-                window.clearTimeout(timer);
+                untrack();
             }
             if (!required) return new Response(null, { status: 404, statusText: 'Not available' });
             if (attempt >= retryDelays.length) {
