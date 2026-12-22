@@ -6,8 +6,9 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../src/VeganAdda.UI/wwwroot/startup.js', import.meta.url), 'utf8');
 
 // Runs startup.js against a fake page. Timers run only when the test asks, and
-// fetch answers from the list of responses given, one per call.
-function startup({ responses = [], storage = {}, interactive = false, startFails = false, now = 12345, blazor = true, entries = {}, awaitsContent = false, standalone = false } = {}) {
+// fetch answers from the list of responses given, one per call. A response may be
+// a status, 'fail', or a function given the request's signal that returns the response.
+function startup({ responses = [], storage = {}, interactive = false, startFails = false, now = 12345, blazor = true, entries = {}, awaitsContent = false, standalone = false, crypto = undefined } = {}) {
     const guardListeners = {};
     const elements = {
         '[data-startup-screen]': { dataset: {}, addEventListener: (name, callback) => { guardListeners[name] = callback; } },
@@ -20,6 +21,8 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
     const listeners = {};
     const clock = { now };
     const timers = [];
+    const intervals = new Map();
+    let nextInterval = 1;
     const fetches = [];
     let reloads = 0;
     let options;
@@ -28,6 +31,10 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
     const window = {
         setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; },
         clearTimeout: () => { },
+        setInterval: callback => { intervals.set(nextInterval, callback); return nextInterval++; },
+        clearInterval: id => { intervals.delete(id); },
+        crypto,
+        btoa: crypto ? globalThis.btoa : undefined,
         sessionStorage: {
             getItem: key => storage[key] ?? null,
             setItem: (key, value) => { storage[key] = value; },
@@ -46,6 +53,7 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
             fetches.push({ url, init });
             const next = responses.shift() ?? 'fail';
             if (next === 'fail') throw new TypeError('network error');
+            if (typeof next === 'function') return next(init.signal);
             return {
                 ok: next >= 200 && next < 300, status: next, statusText: '', headers: {},
                 arrayBuffer: async () => new ArrayBuffer(4)
@@ -61,6 +69,7 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
     const statusTimers = timers.splice(0);
     window.setTimeout = (callback, delay) => { if (delay < 30000) queueMicrotask(callback); return 0; };
     const load = (type, name, url) => options.webAssembly.loadBootResource(type, name, url, 'sha256-test');
+    const loadWith = (type, name, url, integrity) => options.webAssembly.loadBootResource(type, name, url, integrity);
     // The app takes over: its first render removes the loading screen.
     const finish = () => { for (const key of Object.keys(elements)) if (key !== '[data-startup-awaits-content]') delete elements[key]; observer(); };
     const sent = () => reports.map(r => ({ url: r.url, ...JSON.parse(r.blob.text) }));
@@ -68,7 +77,9 @@ function startup({ responses = [], storage = {}, interactive = false, startFails
     const mark = name => window.veganAddaStartup.mark(name);
     const leave = () => listeners.pagehide?.();
     const tap = () => guardListeners.pointerdown();
-    return { elements, statusTimers, tap, fetches, load, storage, finish, sent, content, mark, leave, clock, get reloads() { return reloads; } };
+    // Runs the stall watcher once, as its interval would.
+    const watch = () => { for (const callback of [...intervals.values()]) callback(); };
+    return { elements, statusTimers, tap, watch, loadWith, get watching() { return intervals.size > 0; }, fetches, load, storage, finish, sent, content, mark, leave, clock, get reloads() { return reloads; } };
 }
 
 test('a file that fails to download is tried again, skipping the HTTP cache', async () => {
@@ -307,4 +318,98 @@ test('the report says when the full loading screen appeared', () => {
     page.statusTimers[0].callback();
     page.finish();
     assert.equal(page.sent()[0].phases.fullScreen, 3100);
+});
+
+// A response whose body arrives in chunks the test sends, and stops if the download is abandoned.
+function streamed(signal) {
+    const pending = [];
+    const waiting = [];
+    let aborted = false;
+    signal.addEventListener('abort', () => { aborted = true; for (const w of waiting.splice(0)) w.reject(new Error('aborted')); });
+    const reader = {
+        read: () => pending.length ? Promise.resolve(pending.shift())
+            : aborted ? Promise.reject(new Error('aborted'))
+                : new Promise((resolve, reject) => waiting.push({ resolve, reject }))
+    };
+    const deliver = item => { const w = waiting.shift(); if (w) w.resolve(item); else pending.push(item); };
+    return {
+        response: { ok: true, status: 200, statusText: '', headers: {}, body: { getReader: () => reader } },
+        send: bytes => deliver({ done: false, value: Uint8Array.from(bytes) }),
+        end: () => deliver({ done: true }),
+        get aborted() { return aborted; }
+    };
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('a slow download that keeps arriving is never abandoned', async () => {
+    let stream;
+    const page = startup({ now: 1000, responses: [signal => (stream = streamed(signal)).response] });
+    const loading = page.load('assembly', 'App.wasm', '_framework/App.abc.wasm');
+    await settle();
+    for (let i = 0; i < 6; i++) {
+        page.clock.now += 9000;
+        stream.send([i]);
+        await settle();
+        page.watch();
+    }
+    stream.end();
+    const response = await loading;
+    assert.equal(response.status, 200);
+    assert.equal(new Uint8Array(response.body).length, 6);
+    assert.equal(stream.aborted, false);
+    assert.equal(page.fetches.length, 1);
+    assert.equal(page.watching, false, 'the watcher stops once nothing is downloading');
+});
+
+test('a download that receives nothing for ten seconds is abandoned and tried again', async () => {
+    let stream;
+    const page = startup({ now: 1000, responses: [signal => (stream = streamed(signal)).response, 200] });
+    const loading = page.load('assembly', 'App.wasm', '_framework/App.abc.wasm');
+    await settle();
+    page.clock.now += 9999;
+    page.watch();
+    assert.equal(stream.aborted, false);
+    page.clock.now += 1;
+    page.watch();
+    assert.equal(stream.aborted, true);
+    const response = await loading;
+    assert.equal(response.status, 200);
+    assert.deepEqual(page.fetches.map(f => f.init.cache), ['default', 'reload']);
+});
+
+test('a file waiting its turn is kept while another start-up file is arriving', async () => {
+    let first, second;
+    const page = startup({ now: 1000, responses: [signal => (first = streamed(signal)).response, signal => (second = streamed(signal)).response] });
+    const a = page.load('assembly', 'A.wasm', '_framework/A.abc.wasm');
+    const b = page.load('assembly', 'B.wasm', '_framework/B.abc.wasm');
+    await settle();
+    page.clock.now += 8000;
+    first.send([1]);
+    await settle();
+    page.clock.now += 8000;
+    page.watch();
+    assert.equal(second.aborted, false);
+    first.end();
+    second.end();
+    await Promise.all([a, b]);
+    assert.equal(page.fetches.length, 2);
+});
+
+test('where the browser can hash, the file is checked here and a damaged copy is fetched again', async () => {
+    const bytes = [1, 2, 3];
+    const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', Uint8Array.from(bytes)));
+    const integrity = 'sha256-' + Buffer.from(digest).toString('base64');
+    let damaged, good;
+    const page = startup({ crypto: globalThis.crypto, responses: [signal => (damaged = streamed(signal)).response, signal => (good = streamed(signal)).response] });
+    const loading = page.loadWith('assembly', 'App.wasm', '_framework/App.abc.wasm', integrity);
+    await settle();
+    damaged.send([9, 9, 9]);
+    damaged.end();
+    while (!good) await settle();
+    good.send(bytes);
+    good.end();
+    const response = await loading;
+    assert.deepEqual([...new Uint8Array(response.body)], bytes);
+    assert.equal(page.fetches.length, 2);
+    assert.equal(page.fetches[0].init.integrity, undefined, 'the browser is not asked to hold the body back');
 });
