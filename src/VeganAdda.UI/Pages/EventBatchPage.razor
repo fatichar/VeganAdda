@@ -55,7 +55,7 @@
                 <h2 tabindex="-1" @ref="stepHeading">Review @EventCount(review.Dates.Length)</h2>
                 <p>Each date will publish as a separate event with its own attendance list.</p>
                 <h3>@review.Title</h3>
-                @if (review.Description != "") { <p class="batch-description">@review.Description</p> }
+                @if (review.Description != "") { <p class="batch-description"><LinkedText Text="@review.Description" /></p> }
                 @if (review.Cover != "") { <img class="admin-cover" src="@review.Cover" alt="Event cover preview" /> }
                 @if (!string.IsNullOrWhiteSpace(review.Registration)) { <p class="small">Registration link · @review.Registration</p> }
                 <p class="small"><strong>Contact Person(s)</strong> · @Session.Name (you)@if (shared.Contacts is { Length: > 0 }) { <text>, @string.Join(", ", shared.Contacts.Select(c => c.Name))</text> }</p>
