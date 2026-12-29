@@ -15,7 +15,7 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
 {
     private IQueryable<Profile> ReviewableProfiles() => VerificationReview.Awaiting(db);
 
-    public async Task<AdminData> Admin(string verification = "", string section = "Members", int page = 1, string country = "", string state = "", string city = "", string? requestedPageSize = null, string memberSort = "")
+    public async Task<AdminData> Admin(string verification = "", string section = "Members", int page = 1, string country = "", string state = "", string city = "", string? requestedPageSize = null, string memberSort = "", string reportStatus = "open")
     {
         await User(admin: true);
         var pageSize = AdminPaging.DefaultPageSize;
@@ -28,7 +28,14 @@ public sealed class ModerationService(FeatureContext context, ReferralTrust trus
         var eventsPage = section == "Events" ? Math.Min(page, Math.Max(1, (eventsTotal + pageSize - 1) / pageSize)) : 1;
         var events = section == "Events" ? await eventsQuery.OrderBy(e => e.Start).ThenBy(e => e.Id).Skip((eventsPage - 1) * pageSize).Take(pageSize).Select(e => new EventInput { Id = e.Id, Title = e.Title, Cover = e.Cover, Description = e.Description, Start = e.Start, End = e.End, TimeZone = e.TimeZone, Country = e.Country, State = e.State, City = e.City, Venue = e.Venue, Organizer = e.Organizer, Registration = e.Registration, Published = e.Published, Featured = e.Featured, SubmissionStatus = e.PendingReview ? "Pending review" : e.Published ? "Approved" : e.ReviewNote != null ? "Changes requested" : "Draft", ReviewNote = e.ReviewNote }).ToListAsync() : [];
         await eventService.PopulateEventContacts(events);
-        var reportsQuery = db.Reports.AsQueryable();
+        var reportsQuery = reportStatus switch
+        {
+            "open" => db.Reports.Where(r => !r.Resolved),
+            "reviewed" => db.Reports.Where(r => r.Resolved && !r.Dismissed),
+            "dismissed" => db.Reports.Where(r => r.Dismissed),
+            "all" => db.Reports.AsQueryable(),
+            _ => throw new ApiException(400, "Choose a supported report status.")
+        };
         var reportsTotal = await reportsQuery.CountAsync();
         var reportsPage = section == "Reports" ? Math.Min(page, Math.Max(1, (reportsTotal + pageSize - 1) / pageSize)) : 1;
         var reports = section == "Reports"

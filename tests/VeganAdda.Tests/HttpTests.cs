@@ -172,7 +172,8 @@ public class HttpTests : IDisposable
         await Post(admin, "/api/admin/moderate", new ModerateInput(report.Id, "dismiss"));
         Assert.Equal(HttpStatusCode.Conflict, (await PostAllowFailure(admin, "/api/admin/moderate", new ModerateInput(report.Id, "resolve"))).StatusCode);
 
-        var dismissed = Assert.Single((await admin.GetFromJsonAsync<AdminData>(reportsPath, Wire.Json))!.Reports, r => r.Id == report.Id);
+        Assert.DoesNotContain((await admin.GetFromJsonAsync<AdminData>(reportsPath, Wire.Json))!.Reports, r => r.Id == report.Id);
+        var dismissed = Assert.Single((await admin.GetFromJsonAsync<AdminData>($"{reportsPath}&reportStatus=dismissed", Wire.Json))!.Reports, r => r.Id == report.Id);
         Assert.True(dismissed.Resolved);
         Assert.True(dismissed.Dismissed);
         Assert.True((await admin.GetFromJsonAsync<ReportDiscussion>($"/api/admin/reports/{report.Id}", Wire.Json))!.Report.Dismissed);

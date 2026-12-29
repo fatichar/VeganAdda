@@ -212,7 +212,10 @@ else {
                     </article>
                 }
             </section>
-            <h2 class="admin-reports-title">Reports</h2>
+            <div class="admin-member-toolbar">
+                <h2 class="admin-reports-title">Reports</h2>
+                <select id="report-status" aria-label="Filter reports by status" @bind="reportStatus" @bind:after="FilterReports" disabled="@Busy"><option value="open">Open</option><option value="reviewed">Reviewed</option><option value="dismissed">Dismissed</option><option value="all">All reports</option></select>
+            </div>
         }
         @if (data.Reports.Count == 0) { <Empty Icon="shield" Title="No reports to review" Text="Member reports will appear here." /> }
         @foreach (var report in data.Reports)
@@ -288,7 +291,7 @@ else {
 }
 @code {
     Guid? pendingForumRemoval;
-    string country = "", state = "", city = ""; ProfileInput eventPlace = new(); ProfileInput? adminProfile; bool locationBusy, bulkActionsOpen, bulkRunning; BulkActionSummary? bulkResult; string? pendingBulkAction; Guid? openMemberActions; Dictionary<Guid, AdminPerson> selectedMembers = []; AdminData? data; EventInput? edit; string tab = "Members", memberVerification = "pending"; int eventsPage = 1, membersPage = 1, reportsPage = 1, pageSize = 20; Guid? expandedMember; ProfileReview? memberProfile; DateTime? start, end; Dictionary<Guid, string> reviewNotes = [];
+    string country = "", state = "", city = ""; ProfileInput eventPlace = new(); ProfileInput? adminProfile; bool locationBusy, bulkActionsOpen, bulkRunning; BulkActionSummary? bulkResult; string? pendingBulkAction; Guid? openMemberActions; Dictionary<Guid, AdminPerson> selectedMembers = []; AdminData? data; EventInput? edit; string tab = "Members", memberVerification = "pending", reportStatus = "open"; int eventsPage = 1, membersPage = 1, reportsPage = 1, pageSize = 20; Guid? expandedMember; ProfileReview? memberProfile; DateTime? start, end; Dictionary<Guid, string> reviewNotes = [];
     IJSObjectReference? memberActionsModule; DotNetObjectReference<AdminPage>? memberActionsReference;
     bool initialized, restoring, viewStateReady;
     Guid reminderRequestId;
@@ -301,7 +304,7 @@ else {
     string deleteConfirmation = "", deleteError = "";
     ElementReference deleteInput;
     bool focusDeleteInput;
-    public record AdminViewState(string Tab, string Verification, string Country, string State, string City, int EventsPage, int MembersPage, int ReportsPage, int PageSize = AdminPaging.DefaultPageSize, string MemberSort = AdminMemberSort.Newest);
+    public record AdminViewState(string Tab, string Verification, string Country, string State, string City, int EventsPage, int MembersPage, int ReportsPage, int PageSize = AdminPaging.DefaultPageSize, string MemberSort = AdminMemberSort.Newest, string ReportStatus = "open");
     protected override async Task OnInitializedAsync() { await base.OnInitializedAsync(); initialized = true; }
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if (!initialized || restoring) return;
@@ -321,6 +324,7 @@ else {
                 {
                     tab = saved.Tab is "Events" or "Members" or "Reports" ? saved.Tab : "Members";
                     memberVerification = saved.Verification is "pending" or "all" or "verified" or "unverified" or "no-profile" ? saved.Verification : "pending";
+                    reportStatus = saved.ReportStatus is "open" or "reviewed" or "dismissed" or "all" ? saved.ReportStatus : "open";
                     memberSort = saved.MemberSort is AdminMemberSort.Oldest or AdminMemberSort.NameAscending or AdminMemberSort.NameDescending ? saved.MemberSort : AdminMemberSort.Newest;
                     country = saved.Country; state = saved.State; city = saved.City;
                     eventsPage = Math.Max(1, saved.EventsPage); membersPage = Math.Max(1, saved.MembersPage); reportsPage = Math.Max(1, saved.ReportsPage);
@@ -342,8 +346,8 @@ else {
         if (!viewStateReady || Session?.IsAdmin != true) return;
         if (memberActionsModule != null)
             await memberActionsModule.InvokeVoidAsync("saveViewState", "admin", Session.Id,
-                new AdminViewState(tab, memberVerification, country, state, city, eventsPage, membersPage, reportsPage, pageSize, memberSort));
-        data = await Api.Get<AdminData>($"admin?verification={E(memberVerification)}&section={E(tab)}&page={CurrentPage}&country={E(country)}&state={E(state)}&city={E(city)}&pageSize={pageSize}&memberSort={E(memberSort)}");
+                new AdminViewState(tab, memberVerification, country, state, city, eventsPage, membersPage, reportsPage, pageSize, memberSort, reportStatus));
+        data = await Api.Get<AdminData>($"admin?verification={E(memberVerification)}&section={E(tab)}&page={CurrentPage}&country={E(country)}&state={E(state)}&city={E(city)}&pageSize={pageSize}&memberSort={E(memberSort)}&reportStatus={E(reportStatus)}");
         if (deletingMember is { } deleting && !data.People.Any(p => p.Id == deleting && p.HasProfile && !p.Admin)) CancelProfileDeletion();
         foreach (var person in data.People) if (selectedMembers.ContainsKey(person.Id)) selectedMembers[person.Id] = person;
         if (tab == "Events") eventsPage = data.PageNumber; else if (tab == "Reports") reportsPage = data.PageNumber; else membersPage = data.PageNumber;
@@ -362,6 +366,7 @@ else {
     bool CanBulkSendReminder => data?.CanSendProfileReminders == true && BulkReminderCount > 0;
     int PendingBulkActionCount => pendingBulkAction == "verify-vegan" ? BulkVerifyCount : BulkReminderCount;
     Task FilterMembers() { CancelProfileDeletion(); bulkResult = null; membersPage = 1; selectedMembers.Clear(); pendingBulkAction = null; bulkActionsOpen = false; return Run(Refresh); }
+    Task FilterReports() { CancelProfileDeletion(); reportsPage = 1; return Run(Refresh); }
     Task SortMembers() { CancelProfileDeletion(); membersPage = 1; return Run(Refresh); }
     void SelectMember(AdminPerson person, bool selected) {
         if (selected && selectedMembers.Count >= 100) { Error = "Select no more than 100 members at a time."; return; }
