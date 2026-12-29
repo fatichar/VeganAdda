@@ -212,11 +212,11 @@ else {
                     </article>
                 }
             </section>
-            <div class="admin-member-toolbar">
-                <h2 class="admin-reports-title">Reports</h2>
-                <select id="report-status" aria-label="Filter reports by status" @bind="reportStatus" @bind:after="FilterReports" disabled="@Busy"><option value="open">Open</option><option value="reviewed">Reviewed</option><option value="dismissed">Dismissed</option><option value="all">All reports</option></select>
-            </div>
         }
+        <div class="admin-member-toolbar">
+            <h2 class="admin-reports-title">Reports</h2>
+            <select id="report-status" aria-label="Filter reports by status" @bind="reportStatus" @bind:after="FilterReports" disabled="@Busy"><option value="open">Open</option><option value="reviewed">Reviewed</option><option value="dismissed">Dismissed</option><option value="all">All reports</option></select>
+        </div>
         @if (data.Reports.Count == 0) { <Empty Icon="shield" Title="No reports to review" Text="Member reports will appear here." /> }
         @foreach (var report in data.Reports)
         {
